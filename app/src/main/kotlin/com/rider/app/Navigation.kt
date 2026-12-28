@@ -1,26 +1,39 @@
 package com.rider.app
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
+import com.rider.app.core.model.RegistrationStatus
 import com.rider.app.core.model.UserRole
 import com.rider.app.data.RiderRepository
+import com.rider.app.ui.components.BadgeChip
 import com.rider.app.ui.components.RiderDivider
 import com.rider.app.ui.screens.admin.AdminScreen
 import com.rider.app.ui.screens.auth.AuthScreen
@@ -33,12 +46,29 @@ import com.rider.app.ui.screens.media.MediaHubScreen
 import com.rider.app.ui.screens.tours.TourListScreen
 import com.rider.app.ui.screens.voting.VotingScreen
 import com.rider.app.ui.screens.wizard.TourWizardScreen
-import com.rider.app.ui.theme.RiderMotion
+import com.rider.app.ui.theme.*
+import kotlinx.coroutines.launch
+
+private enum class SideNavDestination(
+  val label: String,
+  val topTitle: String,
+  val icon: ImageVector,
+) {
+  DASHBOARD("Dashboard", "Dashboard", Icons.Default.Dashboard),
+  CALENDAR("Calendar", "Calendar", Icons.Default.CalendarMonth),
+  VOTING("Voting", "Voting", Icons.Default.HowToVote),
+  TOUR("Tour", "Tour", Icons.Default.TwoWheeler),
+  MEDIA("Media", "Media", Icons.Default.PhotoLibrary),
+  ADMIN_MEMBER_REGISTER("Member Register", "Admin • Member Register", Icons.Default.PersonAdd),
+  ADMIN_CREATE_POLL("Create Poll", "Admin • Create Poll", Icons.Default.AddChart),
+  ADMIN_STORAGE_SETUP("Storage Setup", "Admin • Storage Setup", Icons.Default.CloudSync),
+  ADMIN_LOCAL_DB("Local DB & Sync", "Admin • Local DB", Icons.Default.Storage),
+}
 
 @Composable
 fun RiderNavigation(repository: RiderRepository) {
   val backStack = rememberNavBackStack(HomeTabsRoute())
-  var selectedTab by remember { mutableIntStateOf(0) }
+  var activeDest by remember { mutableStateOf(SideNavDestination.DASHBOARD) }
   var mediaInitialTourId by remember { mutableStateOf<String?>(null) }
   var openCreatePollOnVoting by remember { mutableStateOf(false) }
 
@@ -57,21 +87,24 @@ fun RiderNavigation(repository: RiderRepository) {
       }
 
       entry<HomeTabsRoute> {
-        HomeTabsShell(
+        LeftPanelShell(
           repository = repository,
-          selectedTab = selectedTab,
-          onSelectTab = { selectedTab = it },
+          activeDest = activeDest,
+          onSelectDest = { dest -> activeDest = dest },
           mediaInitialTourId = mediaInitialTourId,
           openCreatePollOnVoting = openCreatePollOnVoting,
           onConsumeCreatePollFlag = { openCreatePollOnVoting = false },
-          onOpenAdmin = { backStack.add(AdminRoute) },
+          onTriggerCreatePoll = {
+            openCreatePollOnVoting = true
+            activeDest = SideNavDestination.VOTING
+          },
           onOpenAuth = { backStack.add(AuthRoute) },
           onOpenTourDetails = { tourId -> backStack.add(TourDetailsRoute(tourId)) },
           onOpenLiveRide = { tourId -> backStack.add(LiveRideRoute(tourId)) },
           onOpenWizard = { o, d, s, e -> backStack.add(WizardRoute(o, d, s, e)) },
           onJumpMedia = { tourId ->
             mediaInitialTourId = tourId
-            selectedTab = 4
+            activeDest = SideNavDestination.MEDIA
           },
         )
       }
@@ -116,52 +149,20 @@ fun RiderNavigation(repository: RiderRepository) {
           onEndRide = { backStack.removeLastOrNull() },
         )
       }
-
-      entry<AdminRoute> {
-        Scaffold(
-          topBar = {
-            @OptIn(ExperimentalMaterial3Api::class)
-            Column {
-              TopAppBar(
-                title = { Text("Rider Admin", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                  IconButton(onClick = { backStack.removeLastOrNull() }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                  }
-                },
-              )
-              RiderDivider()
-            }
-          },
-        ) { pad ->
-          Box(modifier = Modifier.padding(pad)) {
-            AdminScreen(
-              repository = repository,
-              onOpenCreatePoll = {
-                openCreatePollOnVoting = true
-                selectedTab = 2
-                backStack.removeLastOrNull()
-              },
-              onOpenTourDetails = { tourId -> backStack.add(TourDetailsRoute(tourId)) },
-              onSwitchAccount = { backStack.add(AuthRoute) },
-            )
-          }
-        }
-      }
     },
   )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HomeTabsShell(
+private fun LeftPanelShell(
   repository: RiderRepository,
-  selectedTab: Int,
-  onSelectTab: (Int) -> Unit,
+  activeDest: SideNavDestination,
+  onSelectDest: (SideNavDestination) -> Unit,
   mediaInitialTourId: String?,
   openCreatePollOnVoting: Boolean,
   onConsumeCreatePollFlag: () -> Unit,
-  onOpenAdmin: () -> Unit,
+  onTriggerCreatePoll: () -> Unit,
   onOpenAuth: () -> Unit,
   onOpenTourDetails: (String) -> Unit,
   onOpenLiveRide: (String) -> Unit,
@@ -169,106 +170,390 @@ private fun HomeTabsShell(
   onJumpMedia: (String?) -> Unit,
 ) {
   val currentUser by repository.currentUser.collectAsState()
-  val tabs = listOf(
-    "Dashboard" to Icons.Default.Dashboard,
-    "Calendar" to Icons.Default.CalendarMonth,
-    "Voting" to Icons.Default.HowToVote,
-    "Tours" to Icons.Default.TwoWheeler,
-    "Media" to Icons.Default.PhotoLibrary,
-  )
+  val users by repository.users.collectAsState()
+  val tours by repository.tours.collectAsState()
+  val polls by repository.polls.collectAsState()
+  val dbStats by repository.localDbStats.collectAsState()
 
-  Scaffold(
-    topBar = {
-      Column {
-        TopAppBar(
-          title = {
-            Column {
-              Text(tabs[selectedTab].first, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-              Text(
-                "Rider • ${currentUser?.name ?: "Guest"}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
+  val pendingRegistrations = users.count { it.status == RegistrationStatus.PENDING }
+  val isWideScreen = LocalConfiguration.current.screenWidthDp >= 840
+  val drawerState = rememberDrawerState(DrawerValue.Closed)
+  val scope = rememberCoroutineScope()
+  var adminExpanded by remember { mutableStateOf(true) }
+
+  fun navigateAndClose(dest: SideNavDestination) {
+    onSelectDest(dest)
+    if (!isWideScreen) {
+      scope.launch { drawerState.close() }
+    }
+  }
+
+  val drawerSheetContent: @Composable () -> Unit = {
+    val sheetModifier = Modifier
+      .width(292.dp)
+      .fillMaxHeight()
+      .verticalScroll(rememberScrollState())
+
+    Column(modifier = sheetModifier) {
+      // Branded Side Panel Header
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .background(Brush.linearGradient(listOf(RiderTealDark, RiderTeal)))
+          .statusBarsPadding()
+          .padding(horizontal = RiderSpacing.md, vertical = RiderSpacing.lg),
+      ) {
+        Column(verticalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Box(
+              modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.16f)),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(Icons.Default.TwoWheeler, contentDescription = null, tint = Color.White)
             }
-          },
-          colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-          actions = {
-            if (currentUser?.role == UserRole.ADMIN) {
-              IconButton(onClick = onOpenAdmin) {
-                Icon(Icons.Default.AdminPanelSettings, contentDescription = "Admin Console")
-              }
-            }
-            IconButton(onClick = onOpenAuth) {
-              Icon(Icons.Default.AccountCircle, contentDescription = "Switch Profile")
-            }
-          },
-        )
-        RiderDivider()
-      }
-    },
-    bottomBar = {
-      Column {
-        RiderDivider()
-        NavigationBar(
-          containerColor = MaterialTheme.colorScheme.surface,
-          tonalElevation = 0.dp,
-        ) {
-          tabs.forEachIndexed { idx, (label, icon) ->
-            NavigationBarItem(
-              selected = selectedTab == idx,
-              onClick = { onSelectTab(idx) },
-              icon = { Icon(icon, contentDescription = label) },
-              label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+            BadgeChip(
+              label = currentUser?.role?.name ?: "MEMBER",
+              containerColor = Color.White.copy(alpha = 0.18f),
+              contentColor = Color.White,
             )
           }
-        }
-      }
-    },
-  ) { innerPadding ->
-    AnimatedContent(
-      targetState = selectedTab,
-      transitionSpec = {
-        fadeIn(tween(RiderMotion.NormalMs, easing = RiderMotion.EaseOutExpo)) togetherWith
-          fadeOut(tween(RiderMotion.FastMs, easing = RiderMotion.EaseOutExpo))
-      },
-      label = "homeTabTransition",
-      modifier = Modifier.padding(innerPadding),
-    ) { tab ->
-      when (tab) {
-        0 -> DashboardScreen(
-          repository = repository,
-          onOpenTourDetails = onOpenTourDetails,
-          onOpenLiveRide = onOpenLiveRide,
-          onOpenWizard = { onOpenWizard(null, null, null, null) },
-          onOpenCalendar = { onSelectTab(1) },
-          onOpenVoting = { onSelectTab(2) },
-          onOpenMedia = onJumpMedia,
-        )
-        1 -> SmartCalendarScreen(
-          repository = repository,
-          onPlanTourFromWindow = { o, d, s, e -> onOpenWizard(o, d, s, e) },
-        )
-        2 -> {
-          LaunchedEffect(openCreatePollOnVoting) {
-            if (openCreatePollOnVoting) onConsumeCreatePollFlag()
-          }
-          VotingScreen(
-            repository = repository,
-            initialShowCreateDialog = openCreatePollOnVoting,
-            onTourCreatedFromPoll = onOpenTourDetails,
+          Text("Rider", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.ExtraBold)
+          Text(
+            "${currentUser?.name ?: "Guest"} • ${currentUser?.homeCity ?: "Pune"}",
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.85f),
           )
         }
-        3 -> TourListScreen(
-          repository = repository,
-          onOpenTourDetails = onOpenTourDetails,
-          onOpenWizard = { onOpenWizard(null, null, null, null) },
-          onOpenSmartCalendar = { onSelectTab(1) },
+      }
+
+      Spacer(Modifier.height(RiderSpacing.xs))
+
+      // Primary Navigation Section
+      Text(
+        "NAVIGATION",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = RiderSpacing.lg, vertical = RiderSpacing.xs),
+      )
+
+      SideDrawerItem(
+        label = "Dashboard",
+        icon = Icons.Default.Dashboard,
+        selected = activeDest == SideNavDestination.DASHBOARD,
+        onClick = { navigateAndClose(SideNavDestination.DASHBOARD) },
+      )
+      SideDrawerItem(
+        label = "Calendar",
+        icon = Icons.Default.CalendarMonth,
+        selected = activeDest == SideNavDestination.CALENDAR,
+        onClick = { navigateAndClose(SideNavDestination.CALENDAR) },
+      )
+      SideDrawerItem(
+        label = "Voting",
+        icon = Icons.Default.HowToVote,
+        badgeText = polls.count { !it.isClosed }.takeIf { it > 0 }?.toString(),
+        selected = activeDest == SideNavDestination.VOTING,
+        onClick = { navigateAndClose(SideNavDestination.VOTING) },
+      )
+      SideDrawerItem(
+        label = "Tour",
+        icon = Icons.Default.TwoWheeler,
+        badgeText = tours.size.takeIf { it > 0 }?.toString(),
+        selected = activeDest == SideNavDestination.TOUR,
+        onClick = { navigateAndClose(SideNavDestination.TOUR) },
+      )
+      SideDrawerItem(
+        label = "Media",
+        icon = Icons.Default.PhotoLibrary,
+        selected = activeDest == SideNavDestination.MEDIA,
+        onClick = { navigateAndClose(SideNavDestination.MEDIA) },
+      )
+
+      Spacer(Modifier.height(RiderSpacing.xs))
+      RiderDivider(modifier = Modifier.padding(horizontal = RiderSpacing.md))
+      Spacer(Modifier.height(RiderSpacing.xs))
+
+      // Expandable Admin Menu Section with Sub-Menus
+      val isAdminSectionSelected = activeDest in setOf(
+        SideNavDestination.ADMIN_MEMBER_REGISTER,
+        SideNavDestination.ADMIN_CREATE_POLL,
+        SideNavDestination.ADMIN_STORAGE_SETUP,
+        SideNavDestination.ADMIN_LOCAL_DB,
+      )
+      NavigationDrawerItem(
+        label = {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text("Admin", fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              if (pendingRegistrations > 0) {
+                BadgeChip("$pendingRegistrations", RiderAmber.copy(0.2f), RiderAmber)
+              }
+              Icon(
+                imageVector = if (adminExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = if (adminExpanded) "Collapse Admin" else "Expand Admin",
+                modifier = Modifier.size(18.dp),
+              )
+            }
+          }
+        },
+        icon = { Icon(Icons.Default.AdminPanelSettings, contentDescription = null) },
+        selected = isAdminSectionSelected && !adminExpanded,
+        onClick = { adminExpanded = !adminExpanded },
+        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+      )
+
+      AnimatedVisibility(
+        visible = adminExpanded,
+        enter = expandVertically(tween(RiderMotion.NormalMs, easing = RiderMotion.EaseOutExpo)) + fadeIn(),
+        exit = shrinkVertically(tween(RiderMotion.FastMs)) + fadeOut(),
+      ) {
+        Column(
+          modifier = Modifier.padding(start = RiderSpacing.lg),
+          verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+          SideDrawerItem(
+            label = "Member Register",
+            icon = Icons.Default.PersonAdd,
+            badgeText = pendingRegistrations.takeIf { it > 0 }?.toString(),
+            selected = activeDest == SideNavDestination.ADMIN_MEMBER_REGISTER,
+            onClick = { navigateAndClose(SideNavDestination.ADMIN_MEMBER_REGISTER) },
+          )
+          SideDrawerItem(
+            label = "Create Poll",
+            icon = Icons.Default.AddChart,
+            selected = activeDest == SideNavDestination.ADMIN_CREATE_POLL,
+            onClick = {
+              onTriggerCreatePoll()
+              if (!isWideScreen) scope.launch { drawerState.close() }
+            },
+          )
+          SideDrawerItem(
+            label = "Tour Create",
+            icon = Icons.Default.AddRoad,
+            selected = false,
+            onClick = {
+              if (!isWideScreen) scope.launch { drawerState.close() }
+              onOpenWizard(null, null, null, null)
+            },
+          )
+          SideDrawerItem(
+            label = "Storage Setup",
+            icon = Icons.Default.CloudSync,
+            selected = activeDest == SideNavDestination.ADMIN_STORAGE_SETUP,
+            onClick = { navigateAndClose(SideNavDestination.ADMIN_STORAGE_SETUP) },
+          )
+          SideDrawerItem(
+            label = "Local DB & Sync",
+            icon = Icons.Default.Storage,
+            badgeText = dbStats.pendingOutboxCount.takeIf { it > 0 }?.toString(),
+            selected = activeDest == SideNavDestination.ADMIN_LOCAL_DB,
+            onClick = { navigateAndClose(SideNavDestination.ADMIN_LOCAL_DB) },
+          )
+        }
+      }
+
+      Spacer(Modifier.weight(1f, fill = true))
+      RiderDivider(modifier = Modifier.padding(horizontal = RiderSpacing.md))
+
+      // Footer Switch Profile Action
+      NavigationDrawerItem(
+        label = { Text("Switch Account / Profile") },
+        icon = { Icon(Icons.Default.AccountCircle, contentDescription = null) },
+        selected = false,
+        onClick = {
+          if (!isWideScreen) scope.launch { drawerState.close() }
+          onOpenAuth()
+        },
+        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding).padding(vertical = RiderSpacing.xs),
+      )
+      if (currentUser?.role != UserRole.ADMIN) {
+        Text(
+          "Tip: Switch to Admin profile to test approvals",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(horizontal = RiderSpacing.lg, vertical = RiderSpacing.xs),
         )
-        4 -> MediaHubScreen(
-          repository = repository,
-          initialTourId = mediaInitialTourId,
-        )
+      }
+      Spacer(Modifier.navigationBarsPadding())
+    }
+  }
+
+  val scaffoldContent: @Composable () -> Unit = {
+    Scaffold(
+      topBar = {
+        Column {
+          TopAppBar(
+            title = {
+              Column {
+                Text(activeDest.topTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(
+                  "Rider • ${currentUser?.name ?: "Guest"} (${currentUser?.role?.name ?: "MEMBER"})",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            },
+            navigationIcon = {
+              if (!isWideScreen) {
+                IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                  Icon(Icons.Default.Menu, contentDescription = "Open side menu")
+                }
+              }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+            actions = {
+              FilledTonalIconButton(onClick = { onOpenWizard(null, null, null, null) }) {
+                Icon(Icons.Default.Add, contentDescription = "Create Tour")
+              }
+              IconButton(onClick = onOpenAuth) {
+                Icon(Icons.Default.AccountCircle, contentDescription = "Switch Profile")
+              }
+            },
+          )
+          RiderDivider()
+        }
+      },
+    ) { innerPadding ->
+      AnimatedContent(
+        targetState = activeDest,
+        transitionSpec = {
+          fadeIn(tween(RiderMotion.NormalMs, easing = RiderMotion.EaseOutExpo)) togetherWith
+            fadeOut(tween(RiderMotion.FastMs, easing = RiderMotion.EaseOutExpo))
+        },
+        label = "sideNavContent",
+        modifier = Modifier.padding(innerPadding),
+      ) { dest ->
+        when (dest) {
+          SideNavDestination.DASHBOARD -> DashboardScreen(
+            repository = repository,
+            onOpenTourDetails = onOpenTourDetails,
+            onOpenLiveRide = onOpenLiveRide,
+            onOpenWizard = { onOpenWizard(null, null, null, null) },
+            onOpenCalendar = { onSelectDest(SideNavDestination.CALENDAR) },
+            onOpenVoting = { onSelectDest(SideNavDestination.VOTING) },
+            onOpenMedia = onJumpMedia,
+          )
+          SideNavDestination.CALENDAR -> SmartCalendarScreen(
+            repository = repository,
+            onPlanTourFromWindow = { o, d, s, e -> onOpenWizard(o, d, s, e) },
+          )
+          SideNavDestination.VOTING, SideNavDestination.ADMIN_CREATE_POLL -> {
+            LaunchedEffect(openCreatePollOnVoting) {
+              if (openCreatePollOnVoting) onConsumeCreatePollFlag()
+            }
+            VotingScreen(
+              repository = repository,
+              initialShowCreateDialog = openCreatePollOnVoting,
+              onTourCreatedFromPoll = onOpenTourDetails,
+            )
+          }
+          SideNavDestination.TOUR -> TourListScreen(
+            repository = repository,
+            onOpenTourDetails = onOpenTourDetails,
+            onOpenWizard = { onOpenWizard(null, null, null, null) },
+            onOpenSmartCalendar = { onSelectDest(SideNavDestination.CALENDAR) },
+          )
+          SideNavDestination.MEDIA -> MediaHubScreen(
+            repository = repository,
+            initialTourId = mediaInitialTourId,
+          )
+          SideNavDestination.ADMIN_MEMBER_REGISTER -> AdminScreen(
+            repository = repository,
+            initialSection = 0,
+            onOpenCreatePoll = onTriggerCreatePoll,
+            onOpenTourCreateWizard = { onOpenWizard(null, null, null, null) },
+            onOpenTourDetails = onOpenTourDetails,
+            onSwitchAccount = onOpenAuth,
+          )
+          SideNavDestination.ADMIN_STORAGE_SETUP -> AdminScreen(
+            repository = repository,
+            initialSection = 2,
+            onOpenCreatePoll = onTriggerCreatePoll,
+            onOpenTourCreateWizard = { onOpenWizard(null, null, null, null) },
+            onOpenTourDetails = onOpenTourDetails,
+            onSwitchAccount = onOpenAuth,
+          )
+          SideNavDestination.ADMIN_LOCAL_DB -> AdminScreen(
+            repository = repository,
+            initialSection = 3,
+            onOpenCreatePoll = onTriggerCreatePoll,
+            onOpenTourCreateWizard = { onOpenWizard(null, null, null, null) },
+            onOpenTourDetails = onOpenTourDetails,
+            onSwitchAccount = onOpenAuth,
+          )
+        }
       }
     }
   }
+
+  if (isWideScreen) {
+    PermanentNavigationDrawer(
+      drawerContent = {
+        PermanentDrawerSheet(
+          drawerContainerColor = MaterialTheme.colorScheme.surface,
+          modifier = Modifier.width(292.dp),
+        ) {
+          drawerSheetContent()
+        }
+      },
+      content = scaffoldContent,
+    )
+  } else {
+    ModalNavigationDrawer(
+      drawerState = drawerState,
+      drawerContent = {
+        ModalDrawerSheet(
+          drawerContainerColor = MaterialTheme.colorScheme.surface,
+          drawerShape = RoundedCornerShape(topEnd = RiderRadii.xl, bottomEnd = RiderRadii.xl),
+          modifier = Modifier.width(292.dp),
+        ) {
+          drawerSheetContent()
+        }
+      },
+      content = scaffoldContent,
+    )
+  }
+}
+
+@Composable
+private fun SideDrawerItem(
+  label: String,
+  icon: ImageVector,
+  selected: Boolean,
+  badgeText: String? = null,
+  onClick: () -> Unit,
+) {
+  NavigationDrawerItem(
+    label = {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+        if (!badgeText.isNullOrBlank()) {
+          BadgeChip(
+            label = badgeText,
+            containerColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+    },
+    icon = { Icon(icon, contentDescription = null) },
+    selected = selected,
+    onClick = onClick,
+    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+  )
 }

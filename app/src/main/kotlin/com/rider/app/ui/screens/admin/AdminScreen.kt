@@ -18,7 +18,9 @@ import com.rider.app.core.database.LocalDbMigrationHelper
 import com.rider.app.core.model.*
 import com.rider.app.data.RiderRepository
 import com.rider.app.ui.components.BadgeChip
+import com.rider.app.ui.components.RiderDivider
 import com.rider.app.ui.components.RiderHairlineCard
+import com.rider.app.ui.components.RiderSectionHeader
 import com.rider.app.ui.theme.RiderAmber
 import com.rider.app.ui.theme.RiderCrimson
 import com.rider.app.ui.theme.RiderEmerald
@@ -29,7 +31,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun AdminScreen(
   repository: RiderRepository,
+  initialSection: Int = 0,
   onOpenCreatePoll: () -> Unit,
+  onOpenTourCreateWizard: () -> Unit,
   onOpenTourDetails: (String) -> Unit,
   onSwitchAccount: () -> Unit,
 ) {
@@ -42,10 +46,9 @@ fun AdminScreen(
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
 
-  var selectedSection by remember { mutableIntStateOf(0) }
+  var selectedSection by remember(initialSection) { mutableIntStateOf(initialSection) }
   var showAddUserDialog by remember { mutableStateOf(false) }
 
-  // Media Storage editable state
   var activeProvider by remember(storageConfig) { mutableStateOf(storageConfig.activeProvider) }
   var ftpHost by remember(storageConfig) { mutableStateOf(storageConfig.ftpHost) }
   var ftpPort by remember(storageConfig) { mutableStateOf(storageConfig.ftpPort.toString()) }
@@ -58,29 +61,32 @@ fun AdminScreen(
   var providerSecret by remember { mutableStateOf("") }
   var testBanner by remember { mutableStateOf<String?>(null) }
 
-  val sections = listOf("Users", "Polls & Tours", "Media Storage", "Local DB")
+  val sections = listOf("Member Reg", "Polls & Tours", "Storage Setup", "Local DB")
 
   Column(modifier = Modifier.fillMaxSize()) {
-    Surface(tonalElevation = 2.dp) {
-      Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+    Surface(color = MaterialTheme.colorScheme.surface) {
+      Column(modifier = Modifier.fillMaxWidth().padding(horizontal = RiderSpacing.md, vertical = RiderSpacing.sm)) {
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column {
-            Text("Admin Console", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+          Column(modifier = Modifier.weight(1f)) {
+            Text("Admin Console", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
               "Signed in: ${currentUser?.name ?: "Admin"} (${currentUser?.role?.name ?: "ADMIN"})",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
-          OutlinedButton(onClick = onSwitchAccount) {
+          OutlinedButton(
+            onClick = onSwitchAccount,
+            shape = RoundedCornerShape(RiderRadii.pill),
+          ) {
             Text("Switch Profile")
           }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(RiderSpacing.xs))
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
           sections.forEachIndexed { idx, title ->
             SegmentedButton(
@@ -88,18 +94,19 @@ fun AdminScreen(
               onClick = { selectedSection = idx },
               shape = SegmentedButtonDefaults.itemShape(idx, sections.size),
             ) {
-              Text(title, maxLines = 1)
+              Text(title, maxLines = 1, style = MaterialTheme.typography.labelSmall)
             }
           }
         }
       }
     }
+    RiderDivider()
 
     when (selectedSection) {
       0 -> {
         LazyColumn(
-          contentPadding = PaddingValues(16.dp),
-          verticalArrangement = Arrangement.spacedBy(10.dp),
+          contentPadding = PaddingValues(RiderSpacing.md),
+          verticalArrangement = Arrangement.spacedBy(RiderSpacing.sm),
         ) {
           item {
             Row(
@@ -107,25 +114,32 @@ fun AdminScreen(
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Text("User Registrations (${users.size})", style = MaterialTheme.typography.titleMedium)
-              FilledTonalButton(onClick = { showAddUserDialog = true }) {
+              RiderSectionHeader(
+                title = "Member Registration (${users.size})",
+                subtitle = "${users.count { it.status == RegistrationStatus.PENDING }} pending approval",
+                modifier = Modifier.weight(1f),
+              )
+              FilledTonalButton(
+                onClick = { showAddUserDialog = true },
+                shape = RoundedCornerShape(RiderRadii.pill),
+              ) {
                 Icon(Icons.Default.PersonAdd, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Register User")
+                Text("Register")
               }
             }
           }
           items(users, key = { it.id }) { user ->
-            Card(shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-              Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            RiderHairlineCard(modifier = Modifier.fillMaxWidth()) {
+              Column(modifier = Modifier.padding(RiderSpacing.md), verticalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
                 Row(
                   modifier = Modifier.fillMaxWidth(),
                   horizontalArrangement = Arrangement.SpaceBetween,
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
-                  Column {
-                    Text(user.name, fontWeight = FontWeight.Bold)
-                    Text("${user.email} • ${user.phone}", style = MaterialTheme.typography.bodySmall)
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(user.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text("${user.email} • ${user.phone}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (user.defaultBikeModel.isNotBlank()) {
                       Text("Bike: ${user.defaultBikeModel} (${user.defaultBikeReg})", style = MaterialTheme.typography.labelSmall)
                     }
@@ -133,9 +147,9 @@ fun AdminScreen(
                   BadgeChip(
                     label = user.status.name,
                     containerColor = when (user.status) {
-                      RegistrationStatus.APPROVED -> RiderEmerald.copy(alpha = 0.18f)
-                      RegistrationStatus.PENDING -> RiderAmber.copy(alpha = 0.2f)
-                      RegistrationStatus.SUSPENDED -> RiderCrimson.copy(alpha = 0.2f)
+                      RegistrationStatus.APPROVED -> RiderEmerald.copy(alpha = 0.16f)
+                      RegistrationStatus.PENDING -> RiderAmber.copy(alpha = 0.18f)
+                      RegistrationStatus.SUSPENDED -> RiderCrimson.copy(alpha = 0.18f)
                     },
                     contentColor = when (user.status) {
                       RegistrationStatus.APPROVED -> RiderEmerald
@@ -144,7 +158,7 @@ fun AdminScreen(
                     },
                   )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
                   UserRole.entries.forEach { role ->
                     FilterChip(
                       selected = user.role == role,
@@ -155,15 +169,17 @@ fun AdminScreen(
                     )
                   }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
                   if (user.status != RegistrationStatus.APPROVED) {
                     Button(
                       onClick = { scope.launch { repository.updateUserStatusAndRole(user.id, RegistrationStatus.APPROVED, user.role) } },
+                      shape = RoundedCornerShape(RiderRadii.pill),
                     ) { Text("Approve") }
                   }
                   if (user.status != RegistrationStatus.SUSPENDED) {
                     OutlinedButton(
                       onClick = { scope.launch { repository.updateUserStatusAndRole(user.id, RegistrationStatus.SUSPENDED, user.role) } },
+                      shape = RoundedCornerShape(RiderRadii.pill),
                     ) { Text("Suspend") }
                   }
                 }
@@ -175,42 +191,63 @@ fun AdminScreen(
 
       1 -> {
         LazyColumn(
-          contentPadding = PaddingValues(16.dp),
-          verticalArrangement = Arrangement.spacedBy(12.dp),
+          contentPadding = PaddingValues(RiderSpacing.md),
+          verticalArrangement = Arrangement.spacedBy(RiderSpacing.sm),
         ) {
           item {
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+            RiderHairlineCard(modifier = Modifier.fillMaxWidth()) {
               Row(
-                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                modifier = Modifier.fillMaxWidth().padding(RiderSpacing.md),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
               ) {
                 Column(modifier = Modifier.weight(1f)) {
-                  Text("Voting Poll Option Creation", fontWeight = FontWeight.Bold)
-                  Text("Launch a multi-tour poll with locations, spots, distance & cost estimates.", style = MaterialTheme.typography.bodySmall)
+                  Text("Create Voting Poll", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                  Text("Launch a multi-tour poll with locations, spots, distance & estimates.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Button(onClick = onOpenCreatePoll) {
+                Spacer(Modifier.width(RiderSpacing.xs))
+                Button(onClick = onOpenCreatePoll, shape = RoundedCornerShape(RiderRadii.pill)) {
                   Icon(Icons.Default.HowToVote, null, modifier = Modifier.size(18.dp))
                   Spacer(Modifier.width(6.dp))
-                  Text("New Poll")
+                  Text("Create Poll")
                 }
               }
             }
           }
           item {
-            Text("Tour Registration & Official Roster (${tours.size})", style = MaterialTheme.typography.titleMedium)
+            RiderHairlineCard(modifier = Modifier.fillMaxWidth()) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(RiderSpacing.md),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text("Tour Creation Wizard", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                  Text("Launch the 5-step guided planner with bike specs, stays & AI plan.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.width(RiderSpacing.xs))
+                FilledTonalButton(onClick = onOpenTourCreateWizard, shape = RoundedCornerShape(RiderRadii.pill)) {
+                  Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(4.dp))
+                  Text("Tour Create")
+                }
+              }
+            }
+          }
+          item {
+            RiderSectionHeader(title = "Tour Registration & Official Roster (${tours.size})")
           }
           items(tours, key = { it.id }) { tour ->
-            Card(shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-              Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            RiderHairlineCard(modifier = Modifier.fillMaxWidth()) {
+              Column(modifier = Modifier.padding(RiderSpacing.md), verticalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
                 Row(
                   modifier = Modifier.fillMaxWidth(),
                   horizontalArrangement = Arrangement.SpaceBetween,
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
                   Column(modifier = Modifier.weight(1f)) {
-                    Text(tour.title, fontWeight = FontWeight.Bold)
-                    Text("${tour.origin} → ${tour.destination} • ${tour.startDateIso}", style = MaterialTheme.typography.bodySmall)
+                    Text(tour.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text("${tour.origin} → ${tour.destination} • ${tour.startDateIso}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("Enrolled: ${tour.members.size}/${tour.capacity} members", style = MaterialTheme.typography.labelSmall)
                   }
                   Switch(
@@ -220,7 +257,7 @@ fun AdminScreen(
                     },
                   )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
                   AssistChip(
                     onClick = { onOpenTourDetails(tour.id) },
                     label = { Text("Manage Roster") },
@@ -243,13 +280,16 @@ fun AdminScreen(
 
       2 -> {
         LazyColumn(
-          contentPadding = PaddingValues(16.dp),
-          verticalArrangement = Arrangement.spacedBy(12.dp),
+          contentPadding = PaddingValues(RiderSpacing.md),
+          verticalArrangement = Arrangement.spacedBy(RiderSpacing.sm),
         ) {
           item {
-            Text("Active Media Storage Backend", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RiderSectionHeader(
+              title = "Media Storage Setup",
+              subtitle = "Configure FTP / FTPS, Google Drive, or WeTransfer endpoints",
+            )
+            Spacer(Modifier.height(RiderSpacing.xs))
+            Row(horizontalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
               MediaStorageProviderType.entries.forEach { type ->
                 FilterChip(
                   selected = activeProvider == type,
@@ -261,19 +301,19 @@ fun AdminScreen(
           }
           item {
             testBanner?.let { msg ->
-              Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                Text(msg, modifier = Modifier.padding(12.dp))
+              RiderHairlineCard(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)) {
+                Text(msg, modifier = Modifier.padding(RiderSpacing.sm), style = MaterialTheme.typography.bodySmall)
               }
             }
           }
           item {
-            Card(shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-              Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            RiderHairlineCard(modifier = Modifier.fillMaxWidth()) {
+              Column(modifier = Modifier.padding(RiderSpacing.md), verticalArrangement = Arrangement.spacedBy(RiderSpacing.sm)) {
                 when (activeProvider) {
                   MediaStorageProviderType.FTP -> {
-                    Text("FTP / FTPS Server Configuration", fontWeight = FontWeight.Bold)
+                    Text("FTP / FTPS Server Configuration", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     OutlinedTextField(value = ftpHost, onValueChange = { ftpHost = it }, label = { Text("FTP Host (e.g. files.riderclub.in)") }, modifier = Modifier.fillMaxWidth())
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
                       OutlinedTextField(value = ftpPort, onValueChange = { ftpPort = it }, label = { Text("Port") }, modifier = Modifier.weight(1f))
                       Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         Checkbox(checked = ftpUseTls, onCheckedChange = { ftpUseTls = it })
@@ -284,7 +324,7 @@ fun AdminScreen(
                     OutlinedTextField(
                       value = providerSecret,
                       onValueChange = { providerSecret = it },
-                      label = { Text("FTP Password (Stored via Android Keystore)") },
+                      label = { Text("FTP Password (Android Keystore)") },
                       visualTransformation = PasswordVisualTransformation(),
                       modifier = Modifier.fillMaxWidth(),
                     )
@@ -292,22 +332,22 @@ fun AdminScreen(
                   }
 
                   MediaStorageProviderType.GOOGLE_DRIVE -> {
-                    Text("Google Drive Storage Configuration", fontWeight = FontWeight.Bold)
+                    Text("Google Drive Storage Configuration", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     OutlinedTextField(value = gdriveEmail, onValueChange = { gdriveEmail = it }, label = { Text("Google Account Email") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = gdriveFolderId, onValueChange = { gdriveFolderId = it }, label = { Text("Root Drive Folder ID") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(
                       value = providerSecret,
                       onValueChange = { providerSecret = it },
-                      label = { Text("OAuth Token / Service Credential (Keystore)") },
+                      label = { Text("OAuth Token / Service Credential") },
                       visualTransformation = PasswordVisualTransformation(),
                       modifier = Modifier.fillMaxWidth(),
                     )
                   }
 
                   MediaStorageProviderType.WETRANSFER -> {
-                    Text("WeTransfer Bundle & Link Sharing", fontWeight = FontWeight.Bold)
+                    Text("WeTransfer Bundle & Link Sharing", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Text(
-                      "Note: WeTransfer links expire after 7 days and do not expose persistent remote folder trees. Rider pairs WeTransfer bundle links with tour metadata.",
+                      "Note: WeTransfer links expire after 7 days and do not expose persistent folder trees. Rider pairs WeTransfer bundle links with tour metadata.",
                       style = MaterialTheme.typography.bodySmall,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -328,7 +368,7 @@ fun AdminScreen(
                   color = if (storageConfig.lastConnectionSuccess) RiderEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
                   Button(
                     onClick = {
                       val newCfg = storageConfig.copy(
@@ -347,6 +387,7 @@ fun AdminScreen(
                         testBanner = "Saved ${activeProvider.displayName} configuration securely."
                       }
                     },
+                    shape = RoundedCornerShape(RiderRadii.pill),
                   ) { Text("Save Setup") }
 
                   OutlinedButton(
@@ -367,6 +408,7 @@ fun AdminScreen(
                         testBanner = res.getOrElse { "Test failed: ${it.message}" }
                       }
                     },
+                    shape = RoundedCornerShape(RiderRadii.pill),
                   ) { Text("Test Connection") }
                 }
               }
@@ -436,7 +478,7 @@ fun AdminScreen(
             }
           }
           item {
-            Text("Firebase Migration Outbox (${syncOutbox.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            RiderSectionHeader(title = "Firebase Migration Outbox (${syncOutbox.size})")
           }
           items(syncOutbox, key = { it.outboxKey }) { entry ->
             RiderHairlineCard(radius = RiderRadii.md) {
@@ -468,7 +510,7 @@ fun AdminScreen(
       onDismissRequest = { showAddUserDialog = false },
       title = { Text("Register New Member") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
           OutlinedTextField(value = uName, onValueChange = { uName = it }, label = { Text("Name") })
           OutlinedTextField(value = uEmail, onValueChange = { uEmail = it }, label = { Text("Email") })
           OutlinedTextField(value = uPhone, onValueChange = { uPhone = it }, label = { Text("Phone") })
