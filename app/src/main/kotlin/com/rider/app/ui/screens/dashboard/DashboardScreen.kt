@@ -94,16 +94,16 @@ fun DashboardScreen(
     contentPadding = PaddingValues(RiderSpacing.md),
     verticalArrangement = Arrangement.spacedBy(RiderSpacing.lg),
   ) {
-    // Editorial Hero Banner
+    // Editorial Hero Banner aligned with my-planner Indigo/Violet gradient
     item {
       RiderHairlineCard(
         radius = RiderRadii.xl,
-        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+        borderColor = PrimaryIndigo.copy(alpha = 0.25f),
       ) {
         Box(
           modifier = Modifier
             .fillMaxWidth()
-            .background(Brush.linearGradient(listOf(RiderTealDark, RiderTeal)))
+            .background(Brush.linearGradient(listOf(PrimaryIndigo, SecondaryViolet)))
             .padding(RiderSpacing.lg),
         ) {
           Column(verticalArrangement = Arrangement.spacedBy(RiderSpacing.sm)) {
@@ -121,14 +121,14 @@ fun DashboardScreen(
                 Spacer(Modifier.height(RiderSpacing.xxs))
                 Text(
                   "${currentUser?.homeCity ?: "Pune"} Hub • ${currentUser?.role?.name ?: "MEMBER"}",
-                  color = Color.White.copy(alpha = 0.8f),
+                  color = Color.White.copy(alpha = 0.85f),
                   style = MaterialTheme.typography.bodySmall,
                 )
               }
               Button(
                 onClick = onOpenWizard,
                 shape = RoundedCornerShape(RiderRadii.pill),
-                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = RiderTealDark),
+                colors = ButtonDefaults.buttonColors(containerColor = ActionOrange, contentColor = Color.White),
               ) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(RiderSpacing.xxs))

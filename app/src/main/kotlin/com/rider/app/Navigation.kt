@@ -195,50 +195,51 @@ private fun LeftPanelShell(
       .verticalScroll(rememberScrollState())
 
     Column(modifier = sheetModifier) {
-      // Branded Side Panel Header
-      Box(
+      // Branded Side Panel Header matching my-planner AppDrawer
+      Column(
         modifier = Modifier
           .fillMaxWidth()
-          .background(Brush.linearGradient(listOf(RiderTealDark, RiderTeal)))
           .statusBarsPadding()
-          .padding(horizontal = RiderSpacing.md, vertical = RiderSpacing.lg),
+          .padding(horizontal = RiderSpacing.md, vertical = RiderSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(RiderSpacing.xs),
       ) {
-        Column(verticalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(RiderSpacing.sm),
+        ) {
+          Box(
+            modifier = Modifier
+              .size(48.dp)
+              .clip(RoundedCornerShape(14.dp))
+              .background(Brush.linearGradient(listOf(PrimaryIndigo, SecondaryViolet))),
+            contentAlignment = Alignment.Center,
           ) {
-            Box(
-              modifier = Modifier
-                .size(42.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.16f)),
-              contentAlignment = Alignment.Center,
-            ) {
-              Icon(Icons.Default.TwoWheeler, contentDescription = null, tint = Color.White)
-            }
-            BadgeChip(
-              label = currentUser?.role?.name ?: "MEMBER",
-              containerColor = Color.White.copy(alpha = 0.18f),
-              contentColor = Color.White,
+            Icon(Icons.Default.TwoWheeler, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+          }
+          Column(modifier = Modifier.weight(1f)) {
+            Text("Rider", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(
+              "${currentUser?.name ?: "Guest"} • ${currentUser?.homeCity ?: "Pune"}",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
-          Text("Rider", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.ExtraBold)
-          Text(
-            "${currentUser?.name ?: "Guest"} • ${currentUser?.homeCity ?: "Pune"}",
-            style = MaterialTheme.typography.bodySmall,
-            color = Color.White.copy(alpha = 0.85f),
+          BadgeChip(
+            label = currentUser?.role?.name ?: "MEMBER",
+            containerColor = PrimaryIndigo.copy(alpha = 0.14f),
+            contentColor = PrimaryIndigo,
           )
         }
       }
+      RiderDivider(modifier = Modifier.padding(horizontal = RiderSpacing.md))
 
       Spacer(Modifier.height(RiderSpacing.xs))
 
       // Primary Navigation Section
       Text(
-        "NAVIGATION",
+        "MAIN MENU",
         style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Black,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = RiderSpacing.lg, vertical = RiderSpacing.xs),
       )
@@ -541,12 +542,12 @@ private fun SideDrawerItem(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Text(label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+        Text(label, fontWeight = FontWeight.Bold)
         if (!badgeText.isNullOrBlank()) {
           BadgeChip(
             label = badgeText,
-            containerColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+            containerColor = if (selected) PrimaryIndigo else MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
       }
@@ -554,6 +555,15 @@ private fun SideDrawerItem(
     icon = { Icon(icon, contentDescription = null) },
     selected = selected,
     onClick = onClick,
-    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+    colors = NavigationDrawerItemDefaults.colors(
+      selectedContainerColor = PrimaryIndigo.copy(alpha = 0.15f),
+      selectedIconColor = PrimaryIndigo,
+      selectedTextColor = PrimaryIndigo,
+      unselectedContainerColor = Color.Transparent,
+      unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+      unselectedTextColor = MaterialTheme.colorScheme.onSurface,
+    ),
+    shape = RoundedCornerShape(12.dp),
+    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
   )
 }

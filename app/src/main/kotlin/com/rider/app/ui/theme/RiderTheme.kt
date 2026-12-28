@@ -11,33 +11,38 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-// Deliberate Primary Accent + Restrained Neutral Surfaces (WCAG AA contrast)
-val RiderTeal = Color(0xFF0B6E8C)
-val RiderTealDark = Color(0xFF072F3D)
-val RiderAmber = Color(0xFFB45309)
+// Core my-planner Brand & Accent Palette
+val PrimaryIndigo = Color(0xFF4F46E5)
+val SecondaryViolet = Color(0xFF7C3AED)
+val AccentTeal = Color(0xFF0D9488)
+val ActionOrange = Color(0xFFEA580C)
+
+val RiderTeal = AccentTeal
+val RiderTealDark = Color(0xFF0F172A)
+val RiderAmber = Color(0xFFD97706)
 val RiderEmerald = Color(0xFF047857)
-val RiderCrimson = Color(0xFFB91C1C)
-val RiderIndigo = Color(0xFF4338CA)
+val RiderCrimson = Color(0xFFDC2626)
+val RiderIndigo = PrimaryIndigo
 
 private val LightColors = lightColorScheme(
-  primary = RiderTeal,
+  primary = PrimaryIndigo,
   onPrimary = Color.White,
-  primaryContainer = Color(0xFFE0F4F8),
-  onPrimaryContainer = Color(0xFF062E3B),
-  secondary = Color(0xFF334155),
+  primaryContainer = PrimaryIndigo.copy(alpha = 0.12f),
+  onPrimaryContainer = PrimaryIndigo,
+  secondary = SecondaryViolet,
   onSecondary = Color.White,
-  secondaryContainer = Color(0xFFE2E8F0),
-  onSecondaryContainer = Color(0xFF0F172A),
-  tertiary = RiderIndigo,
+  secondaryContainer = SecondaryViolet.copy(alpha = 0.12f),
+  onSecondaryContainer = SecondaryViolet,
+  tertiary = AccentTeal,
   onTertiary = Color.White,
-  background = Color(0xFFF8FAFC),
-  onBackground = Color(0xFF0F172A),
-  surface = Color(0xFFFFFFFF),
-  onSurface = Color(0xFF0F172A),
-  surfaceVariant = Color(0xFFF1F5F9),
-  onSurfaceVariant = Color(0xFF475569),
-  outline = Color(0xFF64748B),
-  outlineVariant = Color(0xFFCBD5E1),
+  background = RiderSlate.s50,
+  onBackground = RiderSlate.s950,
+  surface = Color.White,
+  onSurface = RiderSlate.s950,
+  surfaceVariant = RiderSlate.s100,
+  onSurfaceVariant = RiderSlate.s600,
+  outline = RiderSlate.s400,
+  outlineVariant = RiderSlate.s200,
   error = RiderCrimson,
   onError = Color.White,
   errorContainer = Color(0xFFFEE2E2),
@@ -45,24 +50,24 @@ private val LightColors = lightColorScheme(
 )
 
 private val DarkColors = darkColorScheme(
-  primary = Color(0xFF22D3EE),
-  onPrimary = Color(0xFF052B36),
-  primaryContainer = Color(0xFF0E4A5C),
-  onPrimaryContainer = Color(0xFFCFFAFE),
-  secondary = Color(0xFFCBD5E1),
-  onSecondary = Color(0xFF0F172A),
-  secondaryContainer = Color(0xFF1E293B),
-  onSecondaryContainer = Color(0xFFF1F5F9),
-  tertiary = Color(0xFFA5B4FC),
-  onTertiary = Color(0xFF1E1B4B),
-  background = Color(0xFF090D16),
+  primary = Color(0xFF818CF8),
+  onPrimary = Color(0xFF1E1B4B),
+  primaryContainer = PrimaryIndigo.copy(alpha = 0.24f),
+  onPrimaryContainer = Color(0xFFE0E7FF),
+  secondary = Color(0xFFA78BFA),
+  onSecondary = Color(0xFF2E1065),
+  secondaryContainer = SecondaryViolet.copy(alpha = 0.24f),
+  onSecondaryContainer = Color(0xFFEDE9FE),
+  tertiary = Color(0xFF2DD4BF),
+  onTertiary = Color(0xFF042F2E),
+  background = Color(0xFF0F172A),
   onBackground = Color(0xFFF8FAFC),
-  surface = Color(0xFF111827),
-  onSurface = Color(0xFFF1F5F9),
-  surfaceVariant = Color(0xFF172030),
-  onSurfaceVariant = Color(0xFF94A3B8),
+  surface = Color(0xFF1E293B),
+  onSurface = Color(0xFFF8FAFC),
+  surfaceVariant = Color(0xFF293548),
+  onSurfaceVariant = Color(0xFFCBD5E1),
   outline = Color(0xFF64748B),
-  outlineVariant = Color(0xFF263244),
+  outlineVariant = Color(0xFF334155),
   error = Color(0xFFF87171),
   onError = Color(0xFF450A0A),
   errorContainer = Color(0xFF7F1D1D),
@@ -71,21 +76,21 @@ private val DarkColors = darkColorScheme(
 
 val RiderTypography = Typography(
   displaySmall = TextStyle(
-    fontSize = 28.sp,
-    lineHeight = 34.sp,
+    fontSize = 26.sp,
+    lineHeight = 32.sp,
     fontWeight = FontWeight.Bold,
-    letterSpacing = (-0.6).sp,
+    letterSpacing = (-0.5).sp,
   ),
   headlineMedium = TextStyle(
-    fontSize = 24.sp,
-    lineHeight = 30.sp,
+    fontSize = 22.sp,
+    lineHeight = 28.sp,
     fontWeight = FontWeight.Bold,
-    letterSpacing = (-0.45).sp,
+    letterSpacing = (-0.4).sp,
   ),
   titleLarge = TextStyle(
     fontSize = 19.sp,
-    lineHeight = 26.sp,
-    fontWeight = FontWeight.SemiBold,
+    lineHeight = 25.sp,
+    fontWeight = FontWeight.Bold,
     letterSpacing = (-0.25).sp,
   ),
   titleMedium = TextStyle(
@@ -101,19 +106,18 @@ val RiderTypography = Typography(
   ),
   bodyLarge = TextStyle(
     fontSize = 15.sp,
-    lineHeight = 23.sp,
+    lineHeight = 22.sp,
     fontWeight = FontWeight.Normal,
   ),
   bodyMedium = TextStyle(
-    fontSize = 14.sp,
-    lineHeight = 21.sp,
+    fontSize = 13.5.sp,
+    lineHeight = 20.sp,
     fontWeight = FontWeight.Normal,
   ),
   bodySmall = TextStyle(
-    fontSize = 12.5.sp,
-    lineHeight = 18.sp,
+    fontSize = 12.sp,
+    lineHeight = 17.sp,
     fontWeight = FontWeight.Normal,
-    letterSpacing = 0.1.sp,
   ),
   labelLarge = TextStyle(
     fontSize = 13.sp,
@@ -122,17 +126,15 @@ val RiderTypography = Typography(
     fontFeatureSettings = "tnum",
   ),
   labelMedium = TextStyle(
-    fontSize = 12.sp,
+    fontSize = 11.5.sp,
     lineHeight = 16.sp,
     fontWeight = FontWeight.Medium,
-    letterSpacing = 0.2.sp,
     fontFeatureSettings = "tnum",
   ),
   labelSmall = TextStyle(
     fontSize = 11.sp,
     lineHeight = 15.sp,
     fontWeight = FontWeight.Medium,
-    letterSpacing = 0.3.sp,
     fontFeatureSettings = "tnum",
   ),
 )

@@ -7,9 +7,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -20,23 +22,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rider.app.core.model.ConnectionTier
@@ -45,23 +45,24 @@ import com.rider.app.core.model.TourStatus
 import com.rider.app.ui.theme.*
 import java.text.NumberFormat
 import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 fun formatInr(amount: Int): String {
   val fmt = NumberFormat.getNumberInstance(Locale.forLanguageTag("en-IN"))
   return "₹${fmt.format(amount)}"
 }
 
-/**
- * Restrained card with 1dp hairline border, subtle tonal fill, and GPU-accelerated press micro-interaction.
- */
 @Composable
 fun RiderHairlineCard(
   modifier: Modifier = Modifier,
   onClick: (() -> Unit)? = null,
   enabled: Boolean = true,
   containerColor: Color = MaterialTheme.colorScheme.surface,
-  borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-  radius: Dp = RiderRadii.lg,
+  borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f),
+  radius: Dp = RiderRadii.xl,
+  elevation: Dp = 2.dp,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val interactionSource = remember { MutableInteractionSource() }
@@ -88,8 +89,8 @@ fun RiderHairlineCard(
       color = containerColor,
       border = BorderStroke(1.dp, borderColor),
       tonalElevation = 0.dp,
-      shadowElevation = 0.dp,
-      modifier = baseModifier.semantics { },
+      shadowElevation = elevation,
+      modifier = baseModifier,
     ) {
       Column(content = content)
     }
@@ -99,7 +100,7 @@ fun RiderHairlineCard(
       color = containerColor,
       border = BorderStroke(1.dp, borderColor),
       tonalElevation = 0.dp,
-      shadowElevation = 0.dp,
+      shadowElevation = elevation,
       modifier = baseModifier,
     ) {
       Column(content = content)
@@ -148,7 +149,8 @@ fun RiderEmptyState(
 ) {
   RiderHairlineCard(
     modifier = modifier.fillMaxWidth(),
-    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+    containerColor = MaterialTheme.colorScheme.surface,
+    elevation = 1.dp,
   ) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(horizontal = RiderSpacing.xl, vertical = RiderSpacing.xxl),
@@ -157,12 +159,12 @@ fun RiderEmptyState(
     ) {
       Box(
         modifier = Modifier
-          .size(56.dp)
+          .size(60.dp)
           .clip(CircleShape)
-          .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
+          .background(PrimaryIndigo.copy(alpha = 0.12f)),
         contentAlignment = Alignment.Center,
       ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+        Icon(icon, contentDescription = null, tint = PrimaryIndigo, modifier = Modifier.size(30.dp))
       }
       Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
       Text(
@@ -201,7 +203,7 @@ fun RiderSkeletonCard(
       .fillMaxWidth()
       .height(height)
       .graphicsLayer { this.alpha = alpha },
-    shape = RoundedCornerShape(RiderRadii.lg),
+    shape = RoundedCornerShape(RiderRadii.xl),
     color = MaterialTheme.colorScheme.surfaceVariant,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
   ) {}
@@ -234,8 +236,396 @@ fun RiderDivider(modifier: Modifier = Modifier) {
   HorizontalDivider(
     modifier = modifier,
     thickness = 1.dp,
-    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
   )
+}
+
+@Composable
+fun TourCategoryChip(
+  label: String,
+  icon: ImageVector,
+  selected: Boolean,
+  onClick: () -> Unit,
+) {
+  Box(
+    modifier = Modifier
+      .clip(RoundedCornerShape(20.dp))
+      .background(if (selected) ActionOrange else MaterialTheme.colorScheme.surfaceVariant)
+      .border(
+        1.dp,
+        if (selected) Color.Transparent else MaterialTheme.colorScheme.outlineVariant,
+        RoundedCornerShape(20.dp),
+      )
+      .clickable(onClick = onClick)
+      .padding(horizontal = 14.dp, vertical = 8.dp),
+  ) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+      Icon(
+        icon,
+        contentDescription = null,
+        tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(13.dp),
+      )
+      Text(
+        label,
+        fontSize = 11.5.sp,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+  }
+}
+
+/**
+ * Organic multi-lobe pebble action button matching my-planner FluidBlobButton.
+ */
+enum class FluidBlobTheme {
+  WHATSAPP_GREEN,
+  BLUE_OCEAN,
+  SUNSET_EXPENSE,
+  CRIMSON_RED,
+  TEAL_SHARE,
+  NAV_INDIGO,
+}
+
+private data class FluidThemeColors(
+  val pebbleGradient: List<Color>,
+  val halo1Color: Color,
+  val halo2Color: Color,
+  val halo3Color: Color,
+)
+
+@Composable
+fun FluidBlobButton(
+  icon: ImageVector,
+  contentDescription: String,
+  theme: FluidBlobTheme = FluidBlobTheme.BLUE_OCEAN,
+  size: Dp = 44.dp,
+  onClick: () -> Unit,
+) {
+  val colors = when (theme) {
+    FluidBlobTheme.WHATSAPP_GREEN -> FluidThemeColors(
+      pebbleGradient = listOf(Color(0xFF00E676), Color(0xFF00C853), Color(0xFF00796B), Color(0xFF004D40)),
+      halo1Color = Color(0xFF69F0AE).copy(alpha = 0.55f),
+      halo2Color = Color(0xFF00E676).copy(alpha = 0.50f),
+      halo3Color = Color(0xFF004D40).copy(alpha = 0.45f),
+    )
+    FluidBlobTheme.BLUE_OCEAN -> FluidThemeColors(
+      pebbleGradient = listOf(Color(0xFF00E5FF), Color(0xFF1E88E5), Color(0xFF0D47A1), Color(0xFF1A237E)),
+      halo1Color = Color(0xFF80D8FF).copy(alpha = 0.55f),
+      halo2Color = Color(0xFF2979FF).copy(alpha = 0.50f),
+      halo3Color = Color(0xFF1A237E).copy(alpha = 0.45f),
+    )
+    FluidBlobTheme.SUNSET_EXPENSE -> FluidThemeColors(
+      pebbleGradient = listOf(Color(0xFFFFB300), Color(0xFFFF4081), Color(0xFFD81B60), Color(0xFF6A1B9A)),
+      halo1Color = Color(0xFFFFD54F).copy(alpha = 0.55f),
+      halo2Color = Color(0xFFBA68C8).copy(alpha = 0.50f),
+      halo3Color = Color(0xFF7B1FA2).copy(alpha = 0.45f),
+    )
+    FluidBlobTheme.CRIMSON_RED -> FluidThemeColors(
+      pebbleGradient = listOf(Color(0xFFFF6D00), Color(0xFFFF1744), Color(0xFFD50000), Color(0xFF880E4F)),
+      halo1Color = Color(0xFFFFAB91).copy(alpha = 0.55f),
+      halo2Color = Color(0xFFFF1744).copy(alpha = 0.50f),
+      halo3Color = Color(0xFF880E4F).copy(alpha = 0.45f),
+    )
+    FluidBlobTheme.TEAL_SHARE -> FluidThemeColors(
+      pebbleGradient = listOf(Color(0xFF00E5FF), Color(0xFF00B4D8), Color(0xFF0077B6), Color(0xFF004D40)),
+      halo1Color = Color(0xFF80DEEA).copy(alpha = 0.55f),
+      halo2Color = Color(0xFF00B4D8).copy(alpha = 0.50f),
+      halo3Color = Color(0xFF004D40).copy(alpha = 0.45f),
+    )
+    FluidBlobTheme.NAV_INDIGO -> FluidThemeColors(
+      pebbleGradient = listOf(Color(0xFF7C4DFF), Color(0xFF651FFF), Color(0xFF3D5AFE), Color(0xFF1A237E)),
+      halo1Color = Color(0xFFB388FF).copy(alpha = 0.55f),
+      halo2Color = Color(0xFF7C4DFF).copy(alpha = 0.50f),
+      halo3Color = Color(0xFF1A237E).copy(alpha = 0.45f),
+    )
+  }
+
+  val interactionSource = remember { MutableInteractionSource() }
+  val isPressed by interactionSource.collectIsPressedAsState()
+  val pressScale by animateFloatAsState(
+    targetValue = if (isPressed) 0.92f else 1f,
+    animationSpec = tween(RiderMotion.FastMs, easing = RiderMotion.EaseOutExpo),
+    label = "blobScale",
+  )
+
+  Box(
+    modifier = Modifier
+      .size(size)
+      .graphicsLayer {
+        scaleX = pressScale
+        scaleY = pressScale
+      }
+      .clickable(
+        onClick = onClick,
+        indication = null,
+        interactionSource = interactionSource,
+      ),
+    contentAlignment = Alignment.Center,
+  ) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val w = this.size.width
+      val h = this.size.height
+
+      val halo1Path = Path().apply {
+        moveTo(w * 0.10f, h * 0.40f)
+        cubicTo(w * -0.02f, h * 0.58f, w * 0.05f, h * 0.85f, w * 0.28f, h * 0.94f)
+        cubicTo(w * 0.48f, h * 0.98f, w * 0.62f, h * 0.82f, w * 0.50f, h * 0.60f)
+        cubicTo(w * 0.40f, h * 0.44f, w * 0.22f, h * 0.28f, w * 0.10f, h * 0.40f)
+        close()
+      }
+      drawPath(path = halo1Path, color = colors.halo1Color)
+
+      val halo2Path = Path().apply {
+        moveTo(w * 0.35f, h * 0.06f)
+        cubicTo(w * 0.60f, h * -0.02f, w * 0.92f, h * 0.08f, w * 0.96f, h * 0.35f)
+        cubicTo(w * 0.98f, h * 0.55f, w * 0.80f, h * 0.70f, w * 0.62f, h * 0.52f)
+        cubicTo(w * 0.48f, h * 0.38f, w * 0.20f, h * 0.18f, w * 0.35f, h * 0.06f)
+        close()
+      }
+      drawPath(path = halo2Path, color = colors.halo2Color)
+
+      val halo3Path = Path().apply {
+        moveTo(w * 0.58f, h * 0.48f)
+        cubicTo(w * 0.78f, h * 0.42f, w * 0.98f, h * 0.62f, w * 0.92f, h * 0.84f)
+        cubicTo(w * 0.86f, h * 0.98f, w * 0.60f, h * 0.98f, w * 0.42f, h * 0.86f)
+        cubicTo(w * 0.30f, h * 0.76f, w * 0.42f, h * 0.54f, w * 0.58f, h * 0.48f)
+        close()
+      }
+      drawPath(path = halo3Path, color = colors.halo3Color)
+
+      val pebblePath = Path().apply {
+        moveTo(w * 0.42f, h * 0.12f)
+        cubicTo(w * 0.52f, h * 0.06f, w * 0.64f, h * 0.08f, w * 0.74f, h * 0.18f)
+        cubicTo(w * 0.88f, h * 0.34f, w * 0.94f, h * 0.56f, w * 0.90f, h * 0.74f)
+        cubicTo(w * 0.86f, h * 0.86f, w * 0.74f, h * 0.90f, w * 0.60f, h * 0.86f)
+        cubicTo(w * 0.44f, h * 0.82f, w * 0.28f, h * 0.78f, w * 0.18f, h * 0.70f)
+        cubicTo(w * 0.10f, h * 0.62f, w * 0.12f, h * 0.48f, w * 0.18f, h * 0.36f)
+        cubicTo(w * 0.24f, h * 0.24f, w * 0.34f, h * 0.16f, w * 0.42f, h * 0.12f)
+        close()
+      }
+      drawPath(
+        path = pebblePath,
+        brush = Brush.radialGradient(
+          colors = listOf(Color.Black.copy(alpha = 0.22f), Color.Transparent),
+          center = Offset(w * 0.52f, h * 0.54f),
+          radius = w * 0.52f,
+        ),
+      )
+      drawPath(
+        path = pebblePath,
+        brush = Brush.linearGradient(
+          colors = colors.pebbleGradient,
+          start = Offset(w * 0.15f, h * 0.85f),
+          end = Offset(w * 0.85f, h * 0.15f),
+        ),
+      )
+    }
+
+    Icon(
+      imageVector = icon,
+      contentDescription = contentDescription,
+      tint = Color.White,
+      modifier = Modifier.size(size * 0.46f),
+    )
+  }
+}
+
+data class ScrollableCurveNode(
+  val title: String,
+  val subtitle: String,
+  val icon: ImageVector,
+  val targetTab: Int? = null,
+)
+
+/**
+ * Curved neon-cyan-to-blue parabolic arch with scrollable Hexagon metric nodes
+ * matching my-planner TourHeaderSection.
+ */
+@Composable
+fun ScrollableCurveInfographicCard(
+  options: List<ScrollableCurveNode>,
+  onNodeClick: (ScrollableCurveNode) -> Unit = {},
+  modifier: Modifier = Modifier,
+) {
+  Box(
+    modifier = modifier
+      .fillMaxWidth()
+      .height(152.dp),
+    contentAlignment = Alignment.Center,
+  ) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+      val viewportWidth = maxWidth
+      val viewportWidthPx = with(LocalDensity.current) { viewportWidth.toPx() }
+      val viewportHeightPx = with(LocalDensity.current) { maxHeight.toPx() }
+
+      val archApexY = viewportHeightPx * 0.06f
+      val archBaseY = viewportHeightPx * 0.36f
+
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        val fillPath = Path().apply {
+          moveTo(0f, archBaseY)
+          cubicTo(
+            viewportWidthPx * 0.28f, archApexY,
+            viewportWidthPx * 0.72f, archApexY,
+            viewportWidthPx, archBaseY,
+          )
+          lineTo(viewportWidthPx, viewportHeightPx)
+          lineTo(0f, viewportHeightPx)
+          close()
+        }
+        drawPath(
+          path = fillPath,
+          brush = Brush.verticalGradient(
+            colors = listOf(
+              Color(0xFFE3F0FF).copy(alpha = 0.50f),
+              Color(0xFFF0F7FF).copy(alpha = 0.25f),
+              Color.Transparent,
+            ),
+            startY = archApexY,
+            endY = viewportHeightPx,
+          ),
+        )
+
+        val archPath = Path().apply {
+          moveTo(0f, archBaseY)
+          cubicTo(
+            viewportWidthPx * 0.28f, archApexY,
+            viewportWidthPx * 0.72f, archApexY,
+            viewportWidthPx, archBaseY,
+          )
+        }
+
+        drawPath(
+          path = archPath,
+          brush = Brush.horizontalGradient(
+            listOf(Color(0x0000E5FF), Color(0x6600E5FF), Color(0xAA0072FF), Color(0x6600E5FF), Color(0x0000E5FF)),
+          ),
+          style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round),
+        )
+        drawPath(
+          path = archPath,
+          brush = Brush.horizontalGradient(
+            listOf(Color(0x3300E5FF), Color(0xEE00E5FF), Color(0xFF0066FF), Color(0xEE00E5FF), Color(0x3300E5FF)),
+          ),
+          style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
+        )
+        drawPath(
+          path = archPath,
+          brush = Brush.horizontalGradient(
+            listOf(Color.Transparent, Color.White.copy(alpha = 0.6f), Color.White, Color.White.copy(alpha = 0.6f), Color.Transparent),
+          ),
+          style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round),
+        )
+      }
+
+      val scrollState = rememberScrollState()
+      val contentPaddingHorizontalDp = 8.dp
+      val contentPaddingPx = with(LocalDensity.current) { contentPaddingHorizontalDp.toPx() }
+      val itemWidthDp = (viewportWidth - contentPaddingHorizontalDp * 2) / 3f
+      val itemWidthPx = with(LocalDensity.current) { itemWidthDp.toPx() }
+      val deltaYPx = archBaseY - archApexY
+
+      Row(
+        modifier = Modifier
+          .fillMaxSize()
+          .horizontalScroll(scrollState)
+          .padding(horizontal = contentPaddingHorizontalDp),
+        verticalAlignment = Alignment.Top,
+      ) {
+        options.forEachIndexed { index, option ->
+          Column(
+            modifier = Modifier
+              .width(itemWidthDp)
+              .offset {
+                val itemScreenCenterX = contentPaddingPx + (index + 0.5f) * itemWidthPx - scrollState.value
+                val normX = ((itemScreenCenterX - viewportWidthPx / 2f) / (viewportWidthPx / 2f)).coerceIn(-1.5f, 1.5f)
+                val dynamicYOffset = (normX * normX * deltaYPx).roundToInt()
+                IntOffset(x = 0, y = dynamicYOffset)
+              }
+              .clickable { onNodeClick(option) }
+              .padding(horizontal = 3.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+          ) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Box(
+              modifier = Modifier.size(50.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              Canvas(modifier = Modifier.fillMaxSize()) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val glowRadius = 24.dp.toPx()
+                val outerRadius = 22.dp.toPx()
+                val innerRadius = 18.dp.toPx()
+
+                fun createHexagon(radius: Float): Path = Path().apply {
+                  for (i in 0 until 6) {
+                    val angleRad = (i * 60.0 - 30.0) * (Math.PI / 180.0)
+                    val x = (center.x + radius * cos(angleRad)).toFloat()
+                    val y = (center.y + radius * sin(angleRad)).toFloat()
+                    if (i == 0) moveTo(x, y) else lineTo(x, y)
+                  }
+                  close()
+                }
+
+                val glowHex = createHexagon(glowRadius)
+                val outerHex = createHexagon(outerRadius)
+                val innerHex = createHexagon(innerRadius)
+
+                drawPath(path = glowHex, color = Color(0xFF00E5FF).copy(alpha = 0.12f), style = Stroke(width = 4.dp.toPx()))
+                drawPath(
+                  path = outerHex,
+                  brush = Brush.linearGradient(
+                    colors = listOf(Color(0xFF00E5FF), Color(0xFF0066FF)),
+                    start = Offset(center.x - outerRadius, center.y - outerRadius),
+                    end = Offset(center.x + outerRadius, center.y + outerRadius),
+                  ),
+                  style = Stroke(width = 2.2.dp.toPx()),
+                )
+                drawPath(path = outerHex, color = Color(0xFF00E5FF).copy(alpha = 0.18f))
+                drawPath(
+                  path = innerHex,
+                  brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFF00D4FF), Color(0xFF0055FF)),
+                    startY = center.y - innerRadius,
+                    endY = center.y + innerRadius,
+                  ),
+                )
+              }
+              Icon(
+                imageVector = option.icon,
+                contentDescription = option.title,
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+              text = option.title,
+              fontSize = 11.5.sp,
+              fontWeight = FontWeight.ExtraBold,
+              color = Color(0xFF0277BD),
+              textAlign = TextAlign.Center,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+              text = option.subtitle,
+              fontSize = 10.sp,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurface,
+              textAlign = TextAlign.Center,
+              maxLines = 2,
+              lineHeight = 13.sp,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+      }
+    }
+  }
 }
 
 @Composable
@@ -243,7 +633,7 @@ fun CurrencyMaskText(
   amountInr: Int,
   isMasked: Boolean,
   modifier: Modifier = Modifier,
-  style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.titleMedium,
+  style: TextStyle = MaterialTheme.typography.titleMedium,
   color: Color = MaterialTheme.colorScheme.onSurface,
 ) {
   Text(
@@ -258,18 +648,18 @@ fun CurrencyMaskText(
 @Composable
 fun StatusPill(status: TourStatus, modifier: Modifier = Modifier) {
   val (bg, fg) = when (status) {
-    TourStatus.ACTIVE -> Color(0xFFDCFCE7) to Color(0xFF065F46)
-    TourStatus.PLANNING -> Color(0xFFFEF3C7) to Color(0xFF92400E)
-    TourStatus.COMPLETED -> Color(0xFFE0F2FE) to Color(0xFF075985)
-    TourStatus.CANCELLED -> Color(0xFFFEE2E2) to Color(0xFF991B1B)
+    TourStatus.ACTIVE -> Color.White.copy(alpha = 0.95f) to Color(0xFFD97706)
+    TourStatus.PLANNING -> Color.White.copy(alpha = 0.95f) to Color(0xFF0284C7)
+    TourStatus.COMPLETED -> Color.White.copy(alpha = 0.95f) to Color(0xFF16A34A)
+    TourStatus.CANCELLED -> Color.White.copy(alpha = 0.95f) to Color(0xFFDC2626)
   }
   Box(
     modifier = modifier
-      .clip(RoundedCornerShape(RiderRadii.pill))
+      .clip(RoundedCornerShape(12.dp))
       .background(bg)
-      .padding(horizontal = 10.dp, vertical = 4.dp)
+      .padding(horizontal = 9.dp, vertical = 4.dp),
   ) {
-    Text(status.displayName, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    Text(status.displayName, color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
   }
 }
 
@@ -284,7 +674,7 @@ fun BadgeChip(
     modifier = modifier
       .clip(RoundedCornerShape(RiderRadii.pill))
       .background(containerColor)
-      .padding(horizontal = 10.dp, vertical = 4.dp)
+      .padding(horizontal = 10.dp, vertical = 4.dp),
   ) {
     Text(label, color = contentColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
   }
@@ -301,8 +691,9 @@ fun LiveMetricsBar(
 ) {
   RiderHairlineCard(
     modifier = modifier.fillMaxWidth(),
-    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
     radius = RiderRadii.md,
+    elevation = 0.dp,
   ) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = RiderSpacing.sm, vertical = RiderSpacing.sm),
@@ -328,7 +719,7 @@ private fun MetricDivider() {
     modifier = Modifier
       .width(1.dp)
       .height(22.dp)
-      .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+      .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
   )
 }
 
@@ -404,7 +795,7 @@ fun TacticalRouteMapCanvas(
           panOffset += pan
           userZoom = (userZoom * zoom).coerceIn(0.6f, 4.0f)
         }
-      }
+      },
   ) {
     val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
     val heightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
@@ -444,7 +835,7 @@ fun TacticalRouteMapCanvas(
         }
         drawPath(
           path = routePath,
-          color = if (showTrafficOverlay) RiderAmber else RiderTeal,
+          color = if (showTrafficOverlay) RiderAmber else PrimaryIndigo,
           style = Stroke(width = 8f, cap = StrokeCap.Round),
         )
         drawPath(
@@ -499,7 +890,7 @@ fun TacticalRouteMapCanvas(
         Column(
           horizontalAlignment = Alignment.CenterHorizontally,
           modifier = Modifier
-            .offset { androidx.compose.ui.unit.IntOffset((pt.x - 28f).toInt(), (pt.y - 28f).toInt()) }
+            .offset { IntOffset((pt.x - 28f).toInt(), (pt.y - 28f).toInt()) }
             .clickable(role = Role.Button) { onPinSelected(pin) },
         ) {
           Box(
@@ -537,7 +928,7 @@ fun TacticalRouteMapCanvas(
           shape = RoundedCornerShape(8.dp),
           color = Color(0xFF0F172A).copy(alpha = 0.9f),
           modifier = Modifier
-            .offset { androidx.compose.ui.unit.IntOffset((pt.x - 36f).toInt(), (pt.y + 18f).toInt()) }
+            .offset { IntOffset((pt.x - 36f).toInt(), (pt.y + 18f).toInt()) }
             .clickable(role = Role.Button) { onBeaconSelected(beacon) },
         ) {
           Row(
@@ -556,7 +947,7 @@ fun TacticalRouteMapCanvas(
           shape = RoundedCornerShape(50),
           color = RiderCrimson.copy(alpha = 0.92f),
           modifier = Modifier
-            .offset { androidx.compose.ui.unit.IntOffset(clampedX.toInt(), clampedY.toInt()) }
+            .offset { IntOffset(clampedX.toInt(), clampedY.toInt()) }
             .clickable(role = Role.Button) { onBeaconSelected(beacon) },
         ) {
           Text(

@@ -1,6 +1,8 @@
 package com.rider.app.ui.screens.details
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -8,19 +10,31 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.rider.app.core.domain.PendingActionTarget
 import com.rider.app.core.domain.TourPlanningEngine
 import com.rider.app.core.model.*
@@ -28,10 +42,15 @@ import com.rider.app.core.platform.ShareIntents
 import com.rider.app.core.security.CryptoStore
 import com.rider.app.data.RiderRepository
 import com.rider.app.ui.components.BadgeChip
+import com.rider.app.ui.components.FluidBlobButton
+import com.rider.app.ui.components.FluidBlobTheme
 import com.rider.app.ui.components.RiderDivider
 import com.rider.app.ui.components.RiderHairlineCard
+import com.rider.app.ui.components.ScrollableCurveInfographicCard
+import com.rider.app.ui.components.ScrollableCurveNode
 import com.rider.app.ui.components.StatusPill
 import com.rider.app.ui.components.formatInr
+import com.rider.app.ui.theme.PrimaryIndigo
 import com.rider.app.ui.theme.RiderAmber
 import com.rider.app.ui.theme.RiderCrimson
 import com.rider.app.ui.theme.RiderEmerald
@@ -253,33 +272,182 @@ private fun HeroOverviewPage(
   val (days, nights) = TourPlanningEngine.computeDaysNights(tour.startDateIso, tour.endDateIso)
   val budget = TourPlanningEngine.computeBudgetSummary(tour)
   val pendingActions = remember(tour) { TourPlanningEngine.computePendingActions(tour) }
+  val bookedTravel = tour.travelLegs.count { it.bookingStatus == BookingStatus.CONFIRMED || it.bookingStatus == BookingStatus.ALREADY_BOOKED }
+  val bookedHotels = tour.hotels.count { it.bookingStatus == BookingStatus.CONFIRMED || it.bookingStatus == BookingStatus.ALREADY_BOOKED }
+
+  val dip = 88.dp
+  val inverseSwoopShape = remember {
+    object : Shape {
+      override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val path = Path().apply {
+          val dipPx = density.run { dip.toPx() }
+          moveTo(0f, 0f)
+          lineTo(size.width, 0f)
+          lineTo(size.width, size.height - dipPx)
+          cubicTo(
+            size.width * 0.55f, size.height - dipPx,
+            size.width * 0.45f, size.height,
+            0f, size.height,
+          )
+          close()
+        }
+        return Outline.Generic(path)
+      }
+    }
+  }
+
+  val curveNodes = remember(tour, budget, bookedTravel, bookedHotels) {
+    listOf(
+      ScrollableCurveNode("Member", "${tour.members.size} of ${tour.capacity} Persons", Icons.Default.People, 9),
+      ScrollableCurveNode("Total Est", formatInr(budget.totalInr), Icons.Default.AccountBalanceWallet, 10),
+      ScrollableCurveNode("Person Est", formatInr(budget.perPersonInr), Icons.Default.Payments, 10),
+      ScrollableCurveNode("Lodging", formatInr(budget.lodgingInr), Icons.Default.Hotel, 3),
+      ScrollableCurveNode("Food", formatInr(budget.foodInr), Icons.Default.Restaurant, 4),
+      ScrollableCurveNode("Travel", formatInr(budget.travelInr), Icons.Default.DirectionsCar, 1),
+      ScrollableCurveNode("Other", formatInr(budget.otherInr), Icons.AutoMirrored.Filled.ReceiptLong, 10),
+      ScrollableCurveNode("Travel Legs", "$bookedTravel of ${tour.travelLegs.size} Booked", Icons.Default.FlightTakeoff, 1),
+      ScrollableCurveNode("Hotels", "$bookedHotels of ${tour.hotels.size} Booked", Icons.Default.KingBed, 3),
+    )
+  }
 
   LazyColumn(
-    contentPadding = PaddingValues(16.dp),
-    verticalArrangement = Arrangement.spacedBy(14.dp),
+    contentPadding = PaddingValues(bottom = RiderSpacing.xl),
+    verticalArrangement = Arrangement.spacedBy(RiderSpacing.md),
   ) {
-    // Scenic Hero Identity Card
+    // Inverse S-Curve Swoop Hero Header + Floating FluidBlob Pebble Actions (matching my-planner)
     item {
-      Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+      Box(modifier = Modifier.fillMaxWidth()) {
         Box(
           modifier = Modifier
             .fillMaxWidth()
-            .background(Brush.linearGradient(listOf(Color(tour.coverGradientStartHex), Color(tour.coverGradientEndHex))))
-            .padding(18.dp),
+            .height(290.dp),
         ) {
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-              BadgeChip("☀ ${tour.weatherSummary}", Color.Black.copy(0.45f), Color.White)
-              Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                BadgeChip("${days}D | ${nights}N", Color.Black.copy(0.45f), Color.White)
-                BadgeChip("${tour.members.size} Pax", Color.Black.copy(0.45f), Color.White)
+          Surface(
+            modifier = Modifier.fillMaxSize().border(2.dp, Color(0xFFC0C0C0), inverseSwoopShape),
+            shape = inverseSwoopShape,
+            color = Color.Transparent,
+          ) {
+            Box(
+              modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.linearGradient(listOf(Color(tour.coverGradientStartHex), Color(tour.coverGradientEndHex)))),
+            ) {
+              Box(
+                modifier = Modifier
+                  .fillMaxSize()
+                  .background(Brush.verticalGradient(listOf(Color.Black.copy(0.2f), Color.Black.copy(0.72f)))),
+              )
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                BadgeChip("☀ ${tour.weatherSummary}", Color.Black.copy(0.45f), Color.White)
+                StatusPill(tour.status)
+              }
+              Column(
+                modifier = Modifier
+                  .align(Alignment.BottomStart)
+                  .fillMaxWidth()
+                  .padding(start = 16.dp, bottom = 34.dp, end = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+              ) {
+                Text(tour.title, style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                  Icon(Icons.Default.LocationOn, null, tint = Color.White.copy(0.9f), modifier = Modifier.size(16.dp))
+                  Text("${tour.origin} → ${tour.destination}", color = Color.White.copy(0.92f), fontSize = 14.sp)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                  Icon(Icons.Default.Schedule, null, tint = Color.White.copy(0.9f), modifier = Modifier.size(16.dp))
+                  Text("${days}D | ${nights}N • ${tour.startDateIso} to ${tour.endDateIso}", color = Color.White.copy(0.92f), fontSize = 13.sp)
+                }
+                if (isReadOnly) {
+                  BadgeChip("READ-ONLY LOCK (${tour.status.displayName})", Color.Black.copy(0.65f), Color.White)
+                }
               }
             }
-            Text(tour.title, style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.ExtraBold)
-            Text("${tour.origin} → ${tour.destination} • ${tour.startDateIso} to ${tour.endDateIso}", color = Color.White.copy(0.9f))
-            if (isReadOnly) {
-              BadgeChip("READ-ONLY LOCK (${tour.status.displayName})", Color.Black.copy(0.6f), Color.White)
+          }
+
+          // Multi-stroke metallic swoop border
+          Canvas(modifier = Modifier.fillMaxSize()) {
+            val dipPx = dip.toPx()
+            val curvePath = Path().apply {
+              moveTo(size.width, size.height - dipPx)
+              cubicTo(
+                size.width * 0.55f, size.height - dipPx,
+                size.width * 0.45f, size.height,
+                0f, size.height,
+              )
             }
+            val topPath = Path().apply { addPath(curvePath, Offset(0f, -3.dp.toPx())) }
+            val middlePath = Path().apply { addPath(curvePath, Offset(0f, 1.dp.toPx())) }
+            drawPath(
+              path = topPath,
+              brush = Brush.horizontalGradient(
+                0.0f to Color(0xFFB0B0B0),
+                0.2f to Color(0xFFF5F5F5),
+                0.5f to Color(0xFF808080),
+                0.8f to Color(0xFFFFFFFF),
+                1.0f to Color(0xFF9E9E9E),
+              ),
+              style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round),
+            )
+            drawPath(path = middlePath, color = Color(0xFF333333), style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
+          }
+        }
+
+        // Organic FluidBlobButton Pebble Strip anchored to the curve right edge
+        Row(
+          modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(top = 204.dp, end = 10.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          FluidBlobButton(Icons.Default.Share, "Share", FluidBlobTheme.WHATSAPP_GREEN, 42.dp, onOpenShare)
+          FluidBlobButton(Icons.Default.Edit, "Workbench", FluidBlobTheme.BLUE_OCEAN, 42.dp) { onJumpWorkbench(0) }
+          FluidBlobButton(Icons.Default.Navigation, "Live Ride", FluidBlobTheme.NAV_INDIGO, 42.dp, onOpenLiveRide)
+          FluidBlobButton(Icons.Default.AccountBalanceWallet, "Ledger", FluidBlobTheme.SUNSET_EXPENSE, 42.dp, onOpenLedger)
+          FluidBlobButton(Icons.Default.Delete, "Delete", FluidBlobTheme.CRIMSON_RED, 42.dp, onOpenDelete)
+        }
+      }
+    }
+
+    // Curved Hexagon Infographic Scroller (matching my-planner ScrollableCurveInfographicCard)
+    item {
+      ScrollableCurveInfographicCard(
+        options = curveNodes,
+        onNodeClick = { node -> node.targetTab?.let(onJumpWorkbench) },
+        modifier = Modifier.padding(horizontal = RiderSpacing.xs),
+      )
+    }
+
+    // Secondary Map & Cloud Hub + Status Switcher Card
+    item {
+      Column(modifier = Modifier.padding(horizontal = RiderSpacing.md), verticalArrangement = Arrangement.spacedBy(RiderSpacing.sm)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(RiderSpacing.xs), modifier = Modifier.fillMaxWidth()) {
+          FilledTonalButton(
+            onClick = onOpenMap,
+            shape = RoundedCornerShape(RiderRadii.pill),
+            modifier = Modifier.weight(1f),
+          ) {
+            Icon(Icons.Default.Map, null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Route Map")
+          }
+          FilledTonalButton(
+            onClick = onOpenHub,
+            shape = RoundedCornerShape(RiderRadii.pill),
+            modifier = Modifier.weight(1f),
+          ) {
+            Icon(Icons.Default.CloudDone, null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Cloud Hub")
+          }
+        }
+
+        RiderHairlineCard(radius = RiderRadii.lg, elevation = 1.dp) {
+          Column(modifier = Modifier.padding(RiderSpacing.sm), verticalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
+            Text("Tour Status", style = MaterialTheme.typography.labelLarge)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
               items(TourStatus.entries) { st ->
                 FilterChip(
@@ -294,55 +462,13 @@ private fun HeroOverviewPage(
       }
     }
 
-    // Dedicated Quick Actions Grid
-    item {
-      Text("Quick Actions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-      Spacer(Modifier.height(8.dp))
-      LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { QuickActionBtn("Workbench", Icons.Default.EditNote, RiderTeal) { onJumpWorkbench(0) } }
-        item { QuickActionBtn("Live Ride", Icons.Default.Navigation, RiderEmerald, onOpenLiveRide) }
-        item { QuickActionBtn("Map", Icons.Default.Map, RiderAmber, onOpenMap) }
-        item { QuickActionBtn("Ledger", Icons.Default.AccountBalanceWallet, Color(0xFF7C3AED), onOpenLedger) }
-        item { QuickActionBtn("Hub", Icons.Default.CloudDone, Color(0xFF0284C7), onOpenHub) }
-        item { QuickActionBtn("Share", Icons.Default.Share, Color(0xFF475569), onOpenShare) }
-        item { QuickActionBtn("Delete", Icons.Default.DeleteOutline, RiderCrimson, onOpenDelete) }
-      }
-    }
-
-    // Budget Summary Card
-    item {
-      RiderHairlineCard(radius = RiderRadii.lg, modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(RiderSpacing.md), verticalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
-          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column {
-              Text("Total Itemized Estimate", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-              Text(formatInr(budget.totalInr), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-              Text("Per Person", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-              Text(formatInr(budget.perPersonInr), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-            }
-          }
-          Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            AssistChip(onClick = { onJumpWorkbench(3) }, label = { Text("Lodging ${budget.lodgingPct}%") })
-            AssistChip(onClick = { onJumpWorkbench(4) }, label = { Text("Food ${budget.foodPct}%") })
-          }
-          Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            AssistChip(onClick = { onJumpWorkbench(1) }, label = { Text("Travel ${budget.travelPct}%") })
-            AssistChip(onClick = { onJumpWorkbench(10) }, label = { Text("Other ${budget.otherPct}%") })
-          }
-        }
-      }
-    }
-
     // Pending Actions Card
     if (pendingActions.isNotEmpty()) {
       item {
-        Text("Pending Actions (${pendingActions.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.padding(horizontal = RiderSpacing.md), verticalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
+          Text("Pending Actions (${pendingActions.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
           pendingActions.forEach { act ->
-            OutlinedCard(
+            RiderHairlineCard(
               onClick = {
                 val targetTab = when (act.target) {
                   PendingActionTarget.HOTEL -> 3
@@ -353,6 +479,8 @@ private fun HeroOverviewPage(
                 }
                 onJumpWorkbench(targetTab)
               },
+              radius = RiderRadii.md,
+              elevation = 1.dp,
               modifier = Modifier.fillMaxWidth(),
             ) {
               Row(
@@ -362,10 +490,10 @@ private fun HeroOverviewPage(
               ) {
                 Column(modifier = Modifier.weight(1f)) {
                   Text(act.title, fontWeight = FontWeight.Bold)
-                  Text(act.subtitle, style = MaterialTheme.typography.bodySmall)
+                  Text(act.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (act.isUrgent) {
-                  BadgeChip("URGENT", RiderCrimson.copy(alpha = 0.2f), RiderCrimson)
+                  BadgeChip("URGENT", RiderCrimson.copy(alpha = 0.18f), RiderCrimson)
                 }
                 Icon(Icons.Default.ChevronRight, null)
               }
