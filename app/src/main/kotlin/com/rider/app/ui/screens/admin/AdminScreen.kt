@@ -10,15 +10,20 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.rider.app.core.database.LocalDbMigrationHelper
 import com.rider.app.core.model.*
 import com.rider.app.data.RiderRepository
 import com.rider.app.ui.components.BadgeChip
+import com.rider.app.ui.components.RiderHairlineCard
 import com.rider.app.ui.theme.RiderAmber
 import com.rider.app.ui.theme.RiderCrimson
 import com.rider.app.ui.theme.RiderEmerald
+import com.rider.app.ui.theme.RiderRadii
+import com.rider.app.ui.theme.RiderSpacing
 import kotlinx.coroutines.launch
 
 @Composable
@@ -32,6 +37,9 @@ fun AdminScreen(
   val currentUser by repository.currentUser.collectAsState()
   val tours by repository.tours.collectAsState()
   val storageConfig by repository.storageConfig.collectAsState()
+  val dbStats by repository.localDbStats.collectAsState()
+  val syncOutbox by repository.syncOutbox.collectAsState()
+  val context = LocalContext.current
   val scope = rememberCoroutineScope()
 
   var selectedSection by remember { mutableIntStateOf(0) }
@@ -50,7 +58,7 @@ fun AdminScreen(
   var providerSecret by remember { mutableStateOf("") }
   var testBanner by remember { mutableStateOf<String?>(null) }
 
-  val sections = listOf("Users & Roles", "Tour Reg & Polls", "Media Storage")
+  val sections = listOf("Users", "Polls & Tours", "Media Storage", "Local DB")
 
   Column(modifier = Modifier.fillMaxSize()) {
     Surface(tonalElevation = 2.dp) {
@@ -361,6 +369,87 @@ fun AdminScreen(
                     },
                   ) { Text("Test Connection") }
                 }
+              }
+            }
+          }
+        }
+      }
+
+      3 -> {
+        LazyColumn(
+          contentPadding = PaddingValues(RiderSpacing.md),
+          verticalArrangement = Arrangement.spacedBy(RiderSpacing.sm),
+        ) {
+          item {
+            RiderHairlineCard {
+              Column(modifier = Modifier.padding(RiderSpacing.md), verticalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Column {
+                    Text("Local SQLite Database (Room v2)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("rider_app.db • Offline-First + Firebase Outbox", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                  }
+                  BadgeChip(
+                    label = if (repository.firebaseSyncPort.isFirebaseConnected) "FIREBASE LIVE" else "LOCAL MODE",
+                    containerColor = if (repository.firebaseSyncPort.isFirebaseConnected) RiderEmerald.copy(0.18f) else RiderAmber.copy(0.18f),
+                    contentColor = if (repository.firebaseSyncPort.isFirebaseConnected) RiderEmerald else RiderAmber,
+                  )
+                }
+                testBanner?.let { msg ->
+                  Surface(shape = RoundedCornerShape(RiderRadii.sm), color = MaterialTheme.colorScheme.primaryContainer) {
+                    Text(msg, modifier = Modifier.padding(RiderSpacing.xs), style = MaterialTheme.typography.bodySmall)
+                  }
+                }
+                Text("Users: ${dbStats.usersCount} • Tours: ${dbStats.toursCount} • Polls: ${dbStats.pollsCount} • Holidays: ${dbStats.holidaysCount}", style = MaterialTheme.typography.bodySmall)
+                Text("Media Folders: ${dbStats.mediaFoldersCount} • Media Items: ${dbStats.mediaItemsCount}", style = MaterialTheme.typography.bodySmall)
+                Text("Personal Expenses: ${dbStats.personalExpensesCount} • Saved Wizard Drafts: ${dbStats.draftCount}", style = MaterialTheme.typography.bodySmall)
+                Text("Pending Firebase Sync Outbox: ${dbStats.pendingOutboxCount} / ${dbStats.totalOutboxCount}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+
+                Row(horizontalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
+                  Button(
+                    onClick = {
+                      scope.launch {
+                        val file = repository.exportLocalDatabaseSnapshot()
+                        LocalDbMigrationHelper.shareExportedJson(context, file)
+                        testBanner = "Exported Firestore-ready JSON (${file.name})"
+                      }
+                    },
+                    shape = RoundedCornerShape(RiderRadii.pill),
+                  ) { Text("Export Firestore JSON") }
+                  OutlinedButton(
+                    onClick = {
+                      scope.launch {
+                        val res = repository.attemptFirebaseBackfill()
+                        testBanner = res.fold(
+                          onSuccess = { count -> "Synced $count local records to Firebase!" },
+                          onFailure = { err -> err.message ?: "Firebase not connected yet." },
+                        )
+                      }
+                    },
+                    shape = RoundedCornerShape(RiderRadii.pill),
+                  ) { Text("Sync to Firebase") }
+                }
+              }
+            }
+          }
+          item {
+            Text("Firebase Migration Outbox (${syncOutbox.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+          }
+          items(syncOutbox, key = { it.outboxKey }) { entry ->
+            RiderHairlineCard(radius = RiderRadii.md) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(RiderSpacing.sm),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text("${entry.collectionName}/${entry.documentId}", style = MaterialTheme.typography.titleSmall)
+                  Text("Op: ${entry.operation} • Payload ${entry.payloadJson.length} chars", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                BadgeChip(entry.syncState, RiderAmber.copy(0.16f), RiderAmber)
               }
             }
           }

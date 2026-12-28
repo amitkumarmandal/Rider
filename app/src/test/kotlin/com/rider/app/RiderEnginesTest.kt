@@ -1,7 +1,9 @@
 package com.rider.app
 
+import com.rider.app.core.database.*
 import com.rider.app.core.domain.*
 import com.rider.app.core.model.*
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.LocalDate
@@ -115,5 +117,24 @@ class RiderEnginesTest {
     assertEquals(BalanceStatus.SURPLUS, summary.memberBalances.first { it.memberId == "m1" }.status)
     assertEquals(BalanceStatus.DEFICIT, summary.memberBalances.first { it.memberId == "m3" }.status)
     assertTrue(summary.suggestedTransfers.any { it.fromMemberId == "m3" && it.amountInr > 0 })
+  }
+
+  @Test
+  fun localDbMigration_stagesFirestoreOutboxEntriesDeterministically() = runTest {
+    val entry = LocalDbMigrationHelper.createOutboxEntry(
+      collection = FirestoreCollections.TOURS,
+      documentId = "tour_goa_active",
+      operation = OutboxOperation.UPSERT,
+      payloadJson = "{\"id\":\"tour_goa_active\"}",
+      nowEpochMs = 123456L,
+    )
+    assertEquals("tours:tour_goa_active", entry.outboxKey)
+    assertEquals(OutboxSyncState.PENDING_FIREBASE.name, entry.syncState)
+    assertEquals("UPSERT", entry.operation)
+
+    val port = LocalOnlyFirebaseSyncPort()
+    assertFalse(port.isFirebaseConnected)
+    val res = port.backfillAll(listOf(entry))
+    assertTrue(res.isFailure)
   }
 }

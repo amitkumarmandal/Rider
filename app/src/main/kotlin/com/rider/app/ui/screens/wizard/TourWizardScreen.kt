@@ -87,6 +87,13 @@ fun TourWizardScreen(
   var reviewSubTab by remember { mutableIntStateOf(0) }
   var showAddMemberDialog by remember { mutableStateOf(false) }
   var stepValidationError by remember { mutableStateOf<String?>(null) }
+  var savedDraftPrompt by remember { mutableStateOf<Pair<Int, Tour>?>(null) }
+
+  LaunchedEffect(Unit) {
+    if (prefillDestination == null && prefillStartIso == null) {
+      savedDraftPrompt = repository.loadWizardDraft()
+    }
+  }
 
   var draft by remember {
     val seedMember = currentUser?.let {
@@ -169,6 +176,7 @@ fun TourWizardScreen(
                 onClick = {
                   scope.launch {
                     val saved = repository.saveTour(draft, deduplicate = true)
+                    repository.clearWizardDraft()
                     onTourSaved(saved.id)
                   }
                 },
@@ -234,6 +242,7 @@ fun TourWizardScreen(
                 onClick = {
                   scope.launch {
                     val saved = repository.saveTour(draft, deduplicate = true)
+                    repository.clearWizardDraft()
                     onTourSaved(saved.id)
                   }
                 },
@@ -265,6 +274,33 @@ fun TourWizardScreen(
       ) {
         stepValidationError?.let { err ->
           item { RiderInlineError(err) }
+        }
+        savedDraftPrompt?.let { (savedStep, savedTour) ->
+          item {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(RiderSpacing.sm),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text("Saved Local Draft Found", style = MaterialTheme.typography.titleSmall)
+                  Text("${savedTour.title} (Step ${savedStep + 1})", style = MaterialTheme.typography.bodySmall)
+                }
+                Row {
+                  TextButton(onClick = {
+                    draft = savedTour
+                    currentStep = savedStep.coerceIn(0, 4)
+                    savedDraftPrompt = null
+                  }) { Text("Resume") }
+                  TextButton(onClick = {
+                    scope.launch { repository.clearWizardDraft() }
+                    savedDraftPrompt = null
+                  }) { Text("Dismiss") }
+                }
+              }
+            }
+          }
         }
         when (step) {
         0 -> {
@@ -938,13 +974,23 @@ fun TourWizardScreen(
     }
   }
 
+  // Auto-save draft locally in Room (700ms debounce)
+  LaunchedEffect(draft, currentStep) {
+    delay(700L)
+    repository.saveWizardDraft(currentStep, draft)
+  }
+
   if (showDiscardDialog) {
     AlertDialog(
       onDismissRequest = { showDiscardDialog = false },
       title = { Text("Discard Tour Draft?") },
-      text = { Text("Unsaved changes in this 5-step wizard will be lost.") },
+      text = { Text("Unsaved changes in this 5-step wizard will be removed from local draft storage.") },
       confirmButton = {
-        Button(onClick = { showDiscardDialog = false; onCancel() }) { Text("Discard") }
+        Button(onClick = {
+          scope.launch { repository.clearWizardDraft() }
+          showDiscardDialog = false
+          onCancel()
+        }) { Text("Discard") }
       },
       dismissButton = {
         TextButton(onClick = { showDiscardDialog = false }) { Text("Keep Editing") }

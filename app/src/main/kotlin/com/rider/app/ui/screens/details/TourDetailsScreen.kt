@@ -202,11 +202,16 @@ fun TourDetailsScreen(
       tour = currentTour,
       isReadOnly = isReadOnly,
       onAddTransaction = { tx ->
-        if (tx.syncToPersonalExpense) repository.recordPersonalExpenseSync(1)
-        scope.launch { repository.updateTour(currentTour.id) { it.copy(ledger = listOf(tx) + it.ledger) } }
+        scope.launch {
+          if (tx.syncToPersonalExpense) repository.syncPersonalExpenseFromLedger(currentTour.id, tx)
+          repository.updateTour(currentTour.id) { it.copy(ledger = listOf(tx) + it.ledger) }
+        }
       },
       onDeleteTransaction = { txId ->
-        scope.launch { repository.updateTour(currentTour.id) { it.copy(ledger = it.ledger.filterNot { tx -> tx.id == txId }) } }
+        scope.launch {
+          repository.removePersonalExpenseForTx(txId)
+          repository.updateTour(currentTour.id) { it.copy(ledger = it.ledger.filterNot { tx -> tx.id == txId }) }
+        }
       },
       onDismiss = { showLedgerModal = false },
     )

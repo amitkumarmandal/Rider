@@ -13,17 +13,19 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.File
 import java.time.LocalDate
 import java.util.UUID
 
-class RiderRepository(private val context: Context) {
+class RiderRepository(
+  private val context: Context,
+  val firebaseSyncPort: FirebaseSyncPort = LocalOnlyFirebaseSyncPort(),
+) {
   private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
   private val dao = RiderDatabase.getInstance(context).riderDao()
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
   private val _currentUserId = MutableStateFlow("u_admin")
-  private val _personalExpensesCount = MutableStateFlow(0)
-  val personalExpensesCount: StateFlow<Int> = _personalExpensesCount.asStateFlow()
 
   val users: StateFlow<List<RiderUser>> =
     dao.observeUsers()
@@ -68,6 +70,42 @@ class RiderRepository(private val context: Context) {
       }
       .stateIn(scope, SharingStarted.Eagerly, MediaStorageConfig())
 
+  val personalExpenses: StateFlow<List<PersonalExpenseEntity>> =
+    dao.observePersonalExpenses()
+      .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+  val syncOutbox: StateFlow<List<SyncOutboxEntity>> =
+    dao.observeSyncOutbox()
+      .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+  val localDbStats: StateFlow<LocalDbStats> =
+    combine(
+      users,
+      tours,
+      polls,
+      holidays,
+      mediaFolders,
+      mediaItems,
+      personalExpenses,
+      dao.observeDraftCount(),
+      syncOutbox,
+    ) { arr ->
+      @Suppress("UNCHECKED_CAST")
+      val outbox = arr[8] as List<SyncOutboxEntity>
+      LocalDbStats(
+        usersCount = (arr[0] as List<*>).size,
+        toursCount = (arr[1] as List<*>).size,
+        pollsCount = (arr[2] as List<*>).size,
+        holidaysCount = (arr[3] as List<*>).size,
+        mediaFoldersCount = (arr[4] as List<*>).size,
+        mediaItemsCount = (arr[5] as List<*>).size,
+        personalExpensesCount = (arr[6] as List<*>).size,
+        draftCount = arr[7] as Int,
+        pendingOutboxCount = outbox.count { it.syncState != OutboxSyncState.SYNCED.name },
+        totalOutboxCount = outbox.size,
+      )
+    }.stateIn(scope, SharingStarted.Eagerly, LocalDbStats())
+
   init {
     scope.launch { seedIfEmpty() }
   }
@@ -75,17 +113,52 @@ class RiderRepository(private val context: Context) {
   private suspend fun seedIfEmpty() {
     if (dao.countUsers() > 0) return
     val year = LocalDate.now().year
-    dao.upsertUsers(SeedData.users.map { UserEntity(it.id, json.encodeToString(it)) })
-    dao.upsertHolidays(
-      (SeedData.holidaysForYear(year) + SeedData.holidaysForYear(year + 1)).map {
-        HolidayEntity(it.id, it.regionCode, it.dateIso, json.encodeToString(it))
+    val userEntities = SeedData.users.map { UserEntity(it.id, json.encodeToString(it)) }
+    val holidayEntities = (SeedData.holidaysForYear(year) + SeedData.holidaysForYear(year + 1)).map {
+      HolidayEntity(it.id, it.regionCode, it.dateIso, json.encodeToString(it))
+    }
+    val initialTours = SeedData.initialTours()
+    val tourEntities = initialTours.map { it.toEntity() }
+    val pollEntities = SeedData.initialPolls().map { PollEntity(it.id, it.createdAtEpochMs, json.encodeToString(it)) }
+    val folderEntities = SeedData.initialMediaFolders().map { MediaFolderEntity(it.id, it.tourId, it.createdAtEpochMs, json.encodeToString(it)) }
+    val mediaEntities = SeedData.initialMediaItems().map { MediaItemEntity(it.id, it.tourId, it.folderId, it.createdAtEpochMs, json.encodeToString(it)) }
+    val cfgEntity = StorageConfigEntity("singleton", json.encodeToString(MediaStorageConfig()))
+
+    dao.upsertUsers(userEntities)
+    dao.upsertHolidays(holidayEntities)
+    dao.upsertTours(tourEntities)
+    dao.upsertPolls(pollEntities)
+    dao.upsertMediaFolders(folderEntities)
+    dao.upsertMediaItems(mediaEntities)
+    dao.upsertStorageConfig(cfgEntity)
+
+    // Seed linked personal expenses from any initial synced ledger entries
+    val initialPersonal = initialTours.flatMap { tour ->
+      tour.ledger.filter { it.syncToPersonalExpense }.map { tx ->
+        PersonalExpenseEntity(
+          id = "pe_${tx.id}",
+          tourId = tour.id,
+          ledgerTransactionId = tx.id,
+          title = tx.title,
+          amountInr = tx.amountInr,
+          category = tx.expenseCategory.name,
+          userId = tx.memberId,
+          createdAtEpochMs = tx.timestampEpochMs,
+        )
       }
-    )
-    dao.upsertTours(SeedData.initialTours().map { it.toEntity() })
-    dao.upsertPolls(SeedData.initialPolls().map { PollEntity(it.id, it.createdAtEpochMs, json.encodeToString(it)) })
-    dao.upsertMediaFolders(SeedData.initialMediaFolders().map { MediaFolderEntity(it.id, it.tourId, it.createdAtEpochMs, json.encodeToString(it)) })
-    dao.upsertMediaItems(SeedData.initialMediaItems().map { MediaItemEntity(it.id, it.tourId, it.folderId, it.createdAtEpochMs, json.encodeToString(it)) })
-    dao.upsertStorageConfig(StorageConfigEntity("singleton", json.encodeToString(MediaStorageConfig())))
+    }
+    initialPersonal.forEach { dao.upsertPersonalExpense(it) }
+
+    // Stage initial records into sync_outbox so local DB is immediately backfill-ready for Firebase
+    val outbox = buildList {
+      userEntities.forEach { add(LocalDbMigrationHelper.createOutboxEntry(FirestoreCollections.USERS, it.id, OutboxOperation.UPSERT, it.payloadJson)) }
+      tourEntities.forEach { add(LocalDbMigrationHelper.createOutboxEntry(FirestoreCollections.TOURS, it.id, OutboxOperation.UPSERT, it.payloadJson)) }
+      pollEntities.forEach { add(LocalDbMigrationHelper.createOutboxEntry(FirestoreCollections.POLLS, it.id, OutboxOperation.UPSERT, it.payloadJson)) }
+      folderEntities.forEach { add(LocalDbMigrationHelper.createOutboxEntry(FirestoreCollections.MEDIA_FOLDERS, it.id, OutboxOperation.UPSERT, it.payloadJson)) }
+      mediaEntities.forEach { add(LocalDbMigrationHelper.createOutboxEntry(FirestoreCollections.MEDIA_ITEMS, it.id, OutboxOperation.UPSERT, it.payloadJson)) }
+      add(LocalDbMigrationHelper.createOutboxEntry(FirestoreCollections.STORAGE_CONFIG, cfgEntity.id, OutboxOperation.UPSERT, cfgEntity.payloadJson))
+    }
+    dao.upsertOutbox(outbox)
   }
 
   private fun Tour.toEntity(): TourEntity =
@@ -98,6 +171,11 @@ class RiderRepository(private val context: Context) {
       updatedAtEpochMs = updatedAtEpochMs,
       payloadJson = json.encodeToString(this),
     )
+
+  private suspend fun stageOutbox(collection: String, documentId: String, operation: OutboxOperation, payloadJson: String) {
+    val entry = LocalDbMigrationHelper.createOutboxEntry(collection, documentId, operation, payloadJson)
+    dao.upsertOutbox(listOf(entry))
+  }
 
   fun switchUser(userId: String) {
     _currentUserId.value = userId
@@ -114,14 +192,18 @@ class RiderRepository(private val context: Context) {
       homeCity = homeCity.trim().ifBlank { "Pune" },
       defaultBikeModel = bikeModel.trim(),
     )
-    dao.upsertUsers(listOf(UserEntity(newUser.id, json.encodeToString(newUser))))
+    val payload = json.encodeToString(newUser)
+    dao.upsertUsers(listOf(UserEntity(newUser.id, payload)))
+    stageOutbox(FirestoreCollections.USERS, newUser.id, OutboxOperation.UPSERT, payload)
     return newUser
   }
 
   suspend fun updateUserStatusAndRole(userId: String, status: RegistrationStatus, role: UserRole) {
     val existing = users.value.firstOrNull { it.id == userId } ?: return
     val updated = existing.copy(status = status, role = role)
-    dao.upsertUsers(listOf(UserEntity(updated.id, json.encodeToString(updated))))
+    val payload = json.encodeToString(updated)
+    dao.upsertUsers(listOf(UserEntity(updated.id, payload)))
+    stageOutbox(FirestoreCollections.USERS, updated.id, OutboxOperation.UPSERT, payload)
   }
 
   suspend fun saveTour(tour: Tour, deduplicate: Boolean = false): Tour {
@@ -135,36 +217,88 @@ class RiderRepository(private val context: Context) {
       createdAtEpochMs = if (tour.createdAtEpochMs == 0L) now else tour.createdAtEpochMs,
       updatedAtEpochMs = now,
     )
-    dao.upsertTours(listOf(saved.toEntity()))
+    val entity = saved.toEntity()
+    dao.upsertTours(listOf(entity))
+    stageOutbox(FirestoreCollections.TOURS, saved.id, OutboxOperation.UPSERT, entity.payloadJson)
     return saved
   }
 
   suspend fun updateTour(tourId: String, transform: (Tour) -> Tour) {
     val existing = tours.value.firstOrNull { it.id == tourId } ?: return
     val updated = transform(existing).copy(updatedAtEpochMs = System.currentTimeMillis())
-    dao.upsertTours(listOf(updated.toEntity()))
+    val entity = updated.toEntity()
+    dao.upsertTours(listOf(entity))
+    stageOutbox(FirestoreCollections.TOURS, updated.id, OutboxOperation.UPSERT, entity.payloadJson)
   }
 
   suspend fun softDeleteTour(tourId: String) {
     val existing = tours.value.firstOrNull { it.id == tourId } ?: return
-    val linkedSyncCount = existing.ledger.count { it.syncToPersonalExpense }
-    if (linkedSyncCount > 0) {
-      _personalExpensesCount.value = (_personalExpensesCount.value - linkedSyncCount).coerceAtLeast(0)
+    val linked = dao.getPersonalExpensesForTour(tourId)
+    dao.deletePersonalExpensesForTour(tourId)
+    linked.forEach { pe ->
+      stageOutbox(FirestoreCollections.PERSONAL_EXPENSES, pe.id, OutboxOperation.DELETE, "{}")
     }
     val deleted = existing.copy(
       isDeleted = true,
       deletedAtEpochMs = System.currentTimeMillis(),
       updatedAtEpochMs = System.currentTimeMillis(),
     )
-    dao.upsertTours(listOf(deleted.toEntity()))
+    val entity = deleted.toEntity()
+    dao.upsertTours(listOf(entity))
+    stageOutbox(FirestoreCollections.TOURS, deleted.id, OutboxOperation.UPSERT, entity.payloadJson)
   }
 
-  fun recordPersonalExpenseSync(delta: Int) {
-    _personalExpensesCount.value = (_personalExpensesCount.value + delta).coerceAtLeast(0)
+  suspend fun syncPersonalExpenseFromLedger(tourId: String, tx: LedgerTransaction) {
+    if (!tx.syncToPersonalExpense) return
+    val pe = PersonalExpenseEntity(
+      id = "pe_${tx.id}",
+      tourId = tourId,
+      ledgerTransactionId = tx.id,
+      title = tx.title,
+      amountInr = tx.amountInr,
+      category = tx.expenseCategory.name,
+      userId = tx.memberId,
+      createdAtEpochMs = tx.timestampEpochMs,
+    )
+    dao.upsertPersonalExpense(pe)
+    stageOutbox(
+      FirestoreCollections.PERSONAL_EXPENSES,
+      pe.id,
+      OutboxOperation.UPSERT,
+      "{\"id\":\"${pe.id}\",\"tourId\":\"${pe.tourId}\",\"title\":\"${pe.title}\",\"amountInr\":${pe.amountInr}}",
+    )
+  }
+
+  suspend fun removePersonalExpenseForTx(txId: String) {
+    dao.deletePersonalExpenseByTxId(txId)
+    stageOutbox(FirestoreCollections.PERSONAL_EXPENSES, "pe_$txId", OutboxOperation.DELETE, "{}")
+  }
+
+  // Persistent Tour Wizard Draft APIs
+  suspend fun saveWizardDraft(stepIndex: Int, draft: Tour) {
+    val entity = TourDraftEntity(
+      id = "wizard_active_draft",
+      stepIndex = stepIndex,
+      updatedAtEpochMs = System.currentTimeMillis(),
+      payloadJson = json.encodeToString(draft),
+    )
+    dao.upsertDraft(entity)
+  }
+
+  suspend fun loadWizardDraft(): Pair<Int, Tour>? {
+    val row = dao.getDraftOnce() ?: return null
+    val parsed = runCatching { json.decodeFromString<Tour>(row.payloadJson) }.getOrNull() ?: return null
+    return row.stepIndex to parsed
+  }
+
+  suspend fun clearWizardDraft() {
+    dao.deleteDraft()
   }
 
   suspend fun createPoll(poll: TourPoll) {
-    dao.upsertPolls(listOf(PollEntity(poll.id, poll.createdAtEpochMs, json.encodeToString(poll))))
+    val payload = json.encodeToString(poll)
+    dao.upsertPolls(listOf(PollEntity(poll.id, poll.createdAtEpochMs, payload)))
+    stageOutbox(FirestoreCollections.POLLS, poll.id, OutboxOperation.UPSERT, payload)
   }
 
   suspend fun castVote(pollId: String, selectedOptionIds: List<String>, response: VoteResponse, note: String) {
@@ -180,7 +314,9 @@ class RiderRepository(private val context: Context) {
     )
     val updatedVotes = poll.votes.filterNot { it.userId == user.id } + vote
     val updated = poll.copy(votes = updatedVotes)
-    dao.upsertPolls(listOf(PollEntity(updated.id, updated.createdAtEpochMs, json.encodeToString(updated))))
+    val payload = json.encodeToString(updated)
+    dao.upsertPolls(listOf(PollEntity(updated.id, updated.createdAtEpochMs, payload)))
+    stageOutbox(FirestoreCollections.POLLS, updated.id, OutboxOperation.UPSERT, payload)
   }
 
   suspend fun addPollComment(pollId: String, text: String, mentionedUsers: List<RiderUser>) {
@@ -196,7 +332,9 @@ class RiderRepository(private val context: Context) {
       createdAtEpochMs = System.currentTimeMillis(),
     )
     val updated = poll.copy(comments = poll.comments + comment)
-    dao.upsertPolls(listOf(PollEntity(updated.id, updated.createdAtEpochMs, json.encodeToString(updated))))
+    val payload = json.encodeToString(updated)
+    dao.upsertPolls(listOf(PollEntity(updated.id, updated.createdAtEpochMs, payload)))
+    stageOutbox(FirestoreCollections.POLLS, updated.id, OutboxOperation.UPSERT, payload)
   }
 
   suspend fun convertPollToTour(pollId: String, optionId: String): Tour? {
@@ -218,7 +356,9 @@ class RiderRepository(private val context: Context) {
     )
     val saved = saveTour(TourPlanningEngine.generateOrRefinePlan(base, useAiEnrichment = true), deduplicate = true)
     val updatedPoll = poll.copy(isClosed = true, convertedTourId = saved.id)
-    dao.upsertPolls(listOf(PollEntity(updatedPoll.id, updatedPoll.createdAtEpochMs, json.encodeToString(updatedPoll))))
+    val payload = json.encodeToString(updatedPoll)
+    dao.upsertPolls(listOf(PollEntity(updatedPoll.id, updatedPoll.createdAtEpochMs, payload)))
+    stageOutbox(FirestoreCollections.POLLS, updatedPoll.id, OutboxOperation.UPSERT, payload)
     return saved
   }
 
@@ -238,7 +378,9 @@ class RiderRepository(private val context: Context) {
       createdByAdminId = adminId,
       createdAtEpochMs = System.currentTimeMillis(),
     )
-    dao.upsertMediaFolders(listOf(MediaFolderEntity(folder.id, folder.tourId, folder.createdAtEpochMs, json.encodeToString(folder))))
+    val payload = json.encodeToString(folder)
+    dao.upsertMediaFolders(listOf(MediaFolderEntity(folder.id, folder.tourId, folder.createdAtEpochMs, payload)))
+    stageOutbox(FirestoreCollections.MEDIA_FOLDERS, folder.id, OutboxOperation.UPSERT, payload)
     return folder
   }
 
@@ -290,7 +432,9 @@ class RiderRepository(private val context: Context) {
       remoteUrl = uploadResult.getOrDefault("${folder.remotePath}/$fileName"),
       uploadStatus = if (uploadResult.isSuccess || cfg.ftpHost.isBlank()) MediaUploadStatus.SYNCED else MediaUploadStatus.FAILED,
     )
-    dao.upsertMediaItems(listOf(MediaItemEntity(finalized.id, finalized.tourId, finalized.folderId, finalized.createdAtEpochMs, json.encodeToString(finalized))))
+    val payload = json.encodeToString(finalized)
+    dao.upsertMediaItems(listOf(MediaItemEntity(finalized.id, finalized.tourId, finalized.folderId, finalized.createdAtEpochMs, payload)))
+    stageOutbox(FirestoreCollections.MEDIA_ITEMS, finalized.id, OutboxOperation.UPSERT, payload)
     return finalized
   }
 
@@ -298,7 +442,9 @@ class RiderRepository(private val context: Context) {
     if (secret.isNotBlank()) {
       CryptoStore.putSecret(context, "storage_secret_${config.activeProvider.name}", secret)
     }
-    dao.upsertStorageConfig(StorageConfigEntity("singleton", json.encodeToString(config)))
+    val payload = json.encodeToString(config)
+    dao.upsertStorageConfig(StorageConfigEntity("singleton", payload))
+    stageOutbox(FirestoreCollections.STORAGE_CONFIG, "singleton", OutboxOperation.UPSERT, payload)
   }
 
   suspend fun testStorageConnection(config: MediaStorageConfig, secret: String): Result<String> {
@@ -312,8 +458,17 @@ class RiderRepository(private val context: Context) {
     return res
   }
 
-  fun getStorageSecret(providerType: MediaStorageProviderType): String =
-    CryptoStore.getSecret(context, "storage_secret_${providerType.name}")
+  suspend fun exportLocalDatabaseSnapshot(): File =
+    LocalDbMigrationHelper.exportSnapshotFile(context, dao)
+
+  suspend fun attemptFirebaseBackfill(): Result<Int> {
+    val pending = dao.getPendingOutboxOnce()
+    val res = firebaseSyncPort.backfillAll(pending)
+    if (res.isSuccess && pending.isNotEmpty()) {
+      dao.updateOutboxState(pending.map { it.outboxKey }, OutboxSyncState.SYNCED.name)
+    }
+    return res
+  }
 
   fun buildLiveBeaconsForTour(tour: Tour, selfLat: Double, selfLng: Double, selfSpeed: Float, selfHeading: Float, selfBattery: Int): List<LiveRiderBeacon> {
     val now = System.currentTimeMillis()
@@ -345,7 +500,7 @@ class RiderRepository(private val context: Context) {
           headingDeg = 165f,
           speedKmh = 48f,
           accuracyMeters = 12f,
-          batteryPercent = 18, // triggers low battery <= 20% alert
+          batteryPercent = 18,
           source = "APP",
           tier = ConnectionTier.DELAYED,
           distanceFromLeaderKm = 1.9,
@@ -362,7 +517,7 @@ class RiderRepository(private val context: Context) {
           batteryPercent = 64,
           source = "WEB",
           tier = ConnectionTier.STOPPED,
-          distanceFromLeaderKm = 4.2, // triggers > 3km behind + Stopped alert
+          distanceFromLeaderKm = 4.2,
           updatedAtEpochMs = now - 95_000L,
         )
         else -> LiveRiderBeacon(
