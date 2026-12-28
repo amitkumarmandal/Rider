@@ -5,21 +5,25 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.rider.app.R
 import com.rider.app.core.model.RegistrationStatus
 import com.rider.app.core.model.RiderUser
 import com.rider.app.data.RiderRepository
@@ -55,14 +59,21 @@ fun AuthScreen(
     Box(
       modifier = Modifier
         .fillMaxWidth()
-        .background(Brush.linearGradient(listOf(RiderTealDark, RiderTeal)))
-        .padding(horizontal = RiderSpacing.xl, vertical = 44.dp),
+        .background(Brush.linearGradient(listOf(PrimaryIndigo, SecondaryViolet)))
+        .padding(horizontal = RiderSpacing.xl, vertical = 40.dp),
     ) {
       Column(
         modifier = Modifier.widthIn(max = 560.dp).align(Alignment.CenterStart),
         verticalArrangement = Arrangement.spacedBy(RiderSpacing.xs),
       ) {
-        Icon(Icons.Default.TwoWheeler, contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp))
+        Image(
+          painter = painterResource(id = R.drawable.rider_brand_logo),
+          contentDescription = "Rider App Icon",
+          contentScale = ContentScale.Crop,
+          modifier = Modifier
+            .size(64.dp)
+            .clip(CircleShape),
+        )
         Text("Rider", style = MaterialTheme.typography.displaySmall, color = Color.White)
         Text(
           "Group Tour Planner, Smart Holiday Finder, Live Convoy GPS & Shared Ledger",

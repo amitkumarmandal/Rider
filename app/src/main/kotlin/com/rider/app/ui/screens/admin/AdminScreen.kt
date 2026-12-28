@@ -229,7 +229,7 @@ fun AdminScreen(
                 FilledTonalButton(onClick = onOpenTourCreateWizard, shape = RoundedCornerShape(RiderRadii.pill)) {
                   Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
                   Spacer(Modifier.width(4.dp))
-                  Text("Tour Create")
+                  Text("Create Tour")
                 }
               }
             }

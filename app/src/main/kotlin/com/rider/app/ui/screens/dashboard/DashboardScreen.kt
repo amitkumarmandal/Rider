@@ -1,5 +1,6 @@
 package com.rider.app.ui.screens.dashboard
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -19,10 +20,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.rider.app.core.domain.TourPlanningEngine
 import com.rider.app.core.model.TourStatus
 import com.rider.app.data.RiderRepository
@@ -30,6 +33,8 @@ import com.rider.app.ui.components.*
 import com.rider.app.ui.theme.*
 import kotlinx.coroutines.delay
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 
 @Composable
 fun DashboardScreen(
@@ -51,6 +56,15 @@ fun DashboardScreen(
   val threeMonthsAgo = remember(today) { today.minusMonths(3) }
   val sixMonthsAhead = remember(today) { today.plusMonths(6) }
 
+  val greeting = remember {
+    val hour = LocalTime.now().hour
+    when {
+      hour < 12 -> "Good morning"
+      hour < 17 -> "Good afternoon"
+      else -> "Good evening"
+    }
+  }
+
   val last3MonthsTours = remember(tours, threeMonthsAgo, today) {
     tours.filter { t ->
       runCatching {
@@ -71,6 +85,9 @@ fun DashboardScreen(
     (upcoming6MonthsTours + last3MonthsTours).distinctBy { it.id }
   }
   val activeTour = remember(tours) { tours.firstOrNull { it.status == TourStatus.ACTIVE } }
+  val nextUpcomingTour = remember(upcoming6MonthsTours, activeTour) {
+    activeTour ?: upcoming6MonthsTours.firstOrNull()
+  }
 
   var selectedMediaTourId by remember { mutableStateOf<String?>(null) }
   val slideItems = remember(mediaItems, selectedMediaTourId) {
@@ -90,21 +107,83 @@ fun DashboardScreen(
   }
 
   LazyColumn(
-    modifier = Modifier.fillMaxSize(),
+    modifier = Modifier
+      .fillMaxSize()
+      .background(MaterialTheme.colorScheme.background),
     contentPadding = PaddingValues(RiderSpacing.md),
-    verticalArrangement = Arrangement.spacedBy(RiderSpacing.lg),
+    verticalArrangement = Arrangement.spacedBy(RiderSpacing.md),
   ) {
-    // Editorial Hero Banner aligned with my-planner Indigo/Violet gradient
+    // User-friendly Editorial Greeting & Quick Shortcuts (no "+ Plan Tour" button)
     item {
-      RiderHairlineCard(
-        radius = RiderRadii.xl,
-        borderColor = PrimaryIndigo.copy(alpha = 0.25f),
-      ) {
+      RiderHairlineCard(radius = RiderRadii.xl, elevation = 1.dp) {
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(RiderSpacing.md),
+          verticalArrangement = Arrangement.spacedBy(RiderSpacing.sm),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                "$greeting, ${currentUser?.name?.substringBefore(" ") ?: "Rider"}",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              Text(
+                "${currentUser?.homeCity ?: "Pune"} Hub • ${currentUser?.defaultBikeModel?.ifBlank { "Club Member" } ?: "Club Member"}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            BadgeChip(
+              label = currentUser?.role?.name ?: "MEMBER",
+              containerColor = PrimaryIndigo.copy(alpha = 0.12f),
+              contentColor = PrimaryIndigo,
+            )
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(RiderSpacing.xs),
+          ) {
+            DashboardQuickPill(
+              icon = Icons.Default.CalendarMonth,
+              label = "Holiday Windows",
+              accent = PrimaryIndigo,
+              modifier = Modifier.weight(1f),
+              onClick = onOpenCalendar,
+            )
+            DashboardQuickPill(
+              icon = Icons.Default.HowToVote,
+              label = "${polls.count { !it.isClosed }} Active Polls",
+              accent = ActionOrange,
+              modifier = Modifier.weight(1f),
+              onClick = onOpenVoting,
+            )
+          }
+        }
+      }
+    }
+
+    if (currentUser == null && tours.isEmpty()) {
+      item { RiderSkeletonCard(height = 110.dp) }
+      item { RiderSkeletonCard(height = 150.dp) }
+    } else {
+      // 4-Chip Gradient Summary Header (Last 3M & Next 6M) matching my-planner aesthetic
+      item {
+        val totalKm = windowTours.sumOf { it.distanceKm }
+        val avgPerPerson =
+          if (windowTours.isEmpty()) 0
+          else windowTours.sumOf { TourPlanningEngine.computeBudgetSummary(it).perPersonInr } / windowTours.size
+
         Box(
           modifier = Modifier
             .fillMaxWidth()
-            .background(Brush.linearGradient(listOf(PrimaryIndigo, SecondaryViolet)))
-            .padding(RiderSpacing.lg),
+            .clip(RoundedCornerShape(RiderRadii.xl))
+            .background(Brush.horizontalGradient(listOf(PrimaryIndigo, SecondaryViolet)))
+            .padding(RiderSpacing.md),
         ) {
           Column(verticalArrangement = Arrangement.spacedBy(RiderSpacing.sm)) {
             Row(
@@ -112,76 +191,52 @@ fun DashboardScreen(
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  "Welcome back, ${currentUser?.name?.substringBefore(" ") ?: "Rider"}",
-                  color = Color.White,
-                  style = MaterialTheme.typography.headlineMedium,
-                )
-                Spacer(Modifier.height(RiderSpacing.xxs))
-                Text(
-                  "${currentUser?.homeCity ?: "Pune"} Hub • ${currentUser?.role?.name ?: "MEMBER"}",
-                  color = Color.White.copy(alpha = 0.85f),
-                  style = MaterialTheme.typography.bodySmall,
-                )
-              }
-              Button(
-                onClick = onOpenWizard,
-                shape = RoundedCornerShape(RiderRadii.pill),
-                colors = ButtonDefaults.buttonColors(containerColor = ActionOrange, contentColor = Color.White),
-              ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(RiderSpacing.xxs))
-                Text("Plan Tour")
-              }
+              Text(
+                "Tour Summary (Last 3M & Next 6M)",
+                color = Color.White,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+              )
+              Text(
+                "${windowTours.size} Tours",
+                color = Color.White.copy(alpha = 0.85f),
+                style = MaterialTheme.typography.labelMedium,
+              )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
-              Surface(
-                onClick = onOpenCalendar,
-                shape = RoundedCornerShape(RiderRadii.pill),
-                color = Color.White.copy(alpha = 0.14f),
-              ) {
-                Row(
-                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                  Icon(Icons.Default.CalendarMonth, null, tint = Color.White, modifier = Modifier.size(15.dp))
-                  Text("Smart Calendar", color = Color.White, style = MaterialTheme.typography.labelMedium)
-                }
-              }
-              Surface(
-                onClick = onOpenVoting,
-                shape = RoundedCornerShape(RiderRadii.pill),
-                color = Color.White.copy(alpha = 0.14f),
-              ) {
-                Row(
-                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                  Icon(Icons.Default.HowToVote, null, tint = Color.White, modifier = Modifier.size(15.dp))
-                  Text("${polls.count { !it.isClosed }} Open Polls", color = Color.White, style = MaterialTheme.typography.labelMedium)
-                }
-              }
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              SummaryMetricChip("Past 3M", "${last3MonthsTours.size}", Icons.Default.History, Modifier.weight(1f))
+              SummaryMetricChip("Next 6M", "${upcoming6MonthsTours.size}", Icons.Default.Upcoming, Modifier.weight(1f))
+              SummaryMetricChip("Distance", "${totalKm}km", Icons.Default.Route, Modifier.weight(1f))
+              SummaryMetricChip("Avg/Pax", formatInr(avgPerPerson), Icons.Default.Payments, Modifier.weight(1f))
             }
           }
         }
       }
-    }
 
-    // Skeleton while initial seed loads
-    if (currentUser == null && tours.isEmpty()) {
-      item { RiderSkeletonCard(height = 96.dp) }
-      item { RiderSkeletonCard(height = 140.dp) }
-    } else {
-      // Active Live Ride shortcut
-      if (activeTour != null) {
+      // Active / Next Tour Spotlight
+      if (nextUpcomingTour != null) {
         item {
+          val isLive = nextUpcomingTour.status == TourStatus.ACTIVE
+          val daysAway = runCatching {
+            ChronoUnit.DAYS.between(today, LocalDate.parse(nextUpcomingTour.startDateIso)).toInt()
+          }.getOrDefault(0)
+          val spotlightBadge = when {
+            isLive -> "ACTIVE CONVOY"
+            daysAway == 0 -> "STARTS TODAY"
+            daysAway == 1 -> "STARTS TOMORROW"
+            daysAway > 1 -> "IN $daysAway DAYS"
+            else -> nextUpcomingTour.status.displayName.uppercase()
+          }
+
           RiderHairlineCard(
-            onClick = { onOpenLiveRide(activeTour.id) },
-            containerColor = RiderEmerald.copy(alpha = 0.08f),
-            borderColor = RiderEmerald.copy(alpha = 0.35f),
+            onClick = { onOpenTourDetails(nextUpcomingTour.id) },
+            containerColor = MaterialTheme.colorScheme.surface,
+            borderColor = if (isLive) RiderEmerald.copy(alpha = 0.45f) else PrimaryIndigo.copy(alpha = 0.25f),
+            elevation = 2.dp,
           ) {
             Row(
               modifier = Modifier.fillMaxWidth().padding(RiderSpacing.md),
@@ -189,57 +244,54 @@ fun DashboardScreen(
               verticalAlignment = Alignment.CenterVertically,
             ) {
               Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                BadgeChip("LIVE CONVOY READY", RiderEmerald, Color.White)
-                Text(activeTour.title, style = MaterialTheme.typography.titleMedium)
+                BadgeChip(
+                  label = spotlightBadge,
+                  containerColor = if (isLive) RiderEmerald else PrimaryIndigo.copy(alpha = 0.14f),
+                  contentColor = if (isLive) Color.White else PrimaryIndigo,
+                )
+                Text(nextUpcomingTour.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                  "${activeTour.origin} → ${activeTour.destination} • ${activeTour.members.size} riders",
+                  "${nextUpcomingTour.origin} → ${nextUpcomingTour.destination} • ${nextUpcomingTour.startDateIso}",
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               }
               Spacer(Modifier.width(RiderSpacing.sm))
-              Button(
-                onClick = { onOpenLiveRide(activeTour.id) },
-                shape = RoundedCornerShape(RiderRadii.pill),
-                colors = ButtonDefaults.buttonColors(containerColor = RiderEmerald),
-              ) {
-                Icon(Icons.Default.Navigation, null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Live Ride")
+              if (isLive) {
+                Button(
+                  onClick = { onOpenLiveRide(nextUpcomingTour.id) },
+                  shape = RoundedCornerShape(RiderRadii.pill),
+                  colors = ButtonDefaults.buttonColors(containerColor = RiderEmerald),
+                ) {
+                  Icon(Icons.Default.Navigation, null, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text("Live Ride")
+                }
+              } else {
+                FilledTonalButton(
+                  onClick = { onOpenTourDetails(nextUpcomingTour.id) },
+                  shape = RoundedCornerShape(RiderRadii.pill),
+                ) { Text("Open") }
               }
             }
           }
         }
       }
 
-      // Last 3 & Upcoming 6 Month Tour Summary
+      // Upcoming & Recent Tours Carousel
       item {
-        val totalKm = windowTours.sumOf { it.distanceKm }
-        val totalEst = windowTours.sumOf { TourPlanningEngine.computeBudgetSummary(it).perPersonInr }
         RiderSectionHeader(
-          title = "Tour Horizon",
-          subtitle = "Last 3 months & next 6 months • Per-rider est. ${formatInr(totalEst)}",
+          title = "Recent & Upcoming Tours",
+          subtitle = "Tap a tour card to view itinerary, map & ledger",
         )
-        Spacer(Modifier.height(RiderSpacing.sm))
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(RiderSpacing.xs),
-        ) {
-          SummaryStatTile("Last 3M", "${last3MonthsTours.size} trips", Modifier.weight(1f), MaterialTheme.colorScheme.primary)
-          SummaryStatTile("Next 6M", "${upcoming6MonthsTours.size} trips", Modifier.weight(1f), RiderAmber)
-          SummaryStatTile("Distance", "$totalKm km", Modifier.weight(1f), RiderEmerald)
-        }
-      }
-
-      // Horizontal tour cards in 9-month window
-      item {
+        Spacer(Modifier.height(RiderSpacing.xs))
         if (windowTours.isEmpty()) {
           RiderEmptyState(
             icon = Icons.Default.TwoWheeler,
             title = "No tours in the 9-month window",
-            subtitle = "Use Smart Calendar or the 5-step Wizard to schedule your next ride.",
-            ctaLabel = "Create First Tour",
-            onCtaClick = onOpenWizard,
+            subtitle = "Open Create Tour from the left side menu or explore bridge windows in Smart Calendar.",
+            ctaLabel = "Open Smart Calendar",
+            onCtaClick = onOpenCalendar,
           )
         } else {
           LazyRow(horizontalArrangement = Arrangement.spacedBy(RiderSpacing.sm)) {
@@ -247,37 +299,63 @@ fun DashboardScreen(
               val budget = TourPlanningEngine.computeBudgetSummary(tour)
               RiderHairlineCard(
                 onClick = { onOpenTourDetails(tour.id) },
-                modifier = Modifier.width(if (isCompactWidth) 252.dp else 280.dp),
+                elevation = 2.dp,
+                modifier = Modifier.width(if (isCompactWidth) 254.dp else 280.dp),
               ) {
-                Column(
-                  modifier = Modifier.padding(RiderSpacing.md),
-                  verticalArrangement = Arrangement.spacedBy(RiderSpacing.xs),
-                ) {
-                  Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                Column {
+                  Box(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .height(76.dp)
+                      .background(Brush.linearGradient(listOf(Color(tour.coverGradientStartHex), Color(tour.coverGradientEndHex))))
+                      .padding(RiderSpacing.sm),
                   ) {
-                    StatusPill(tour.status)
+                    StatusPill(tour.status, modifier = Modifier.align(Alignment.TopStart))
                     Text(
                       "${tour.distanceKm} km",
+                      color = Color.White,
                       style = MaterialTheme.typography.labelSmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.Black.copy(alpha = 0.5f))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                    )
+                    Text(
+                      "${tour.origin} → ${tour.destination}",
+                      color = Color.White,
+                      style = MaterialTheme.typography.labelMedium,
+                      fontWeight = FontWeight.SemiBold,
+                      modifier = Modifier.align(Alignment.BottomStart),
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
                     )
                   }
-                  Text(tour.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                  Text(
-                    "${tour.origin} → ${tour.destination}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                  RiderDivider()
-                  Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                  Column(
+                    modifier = Modifier.padding(RiderSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                   ) {
-                    Text(tour.startDateIso, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${formatInr(budget.perPersonInr)}/pax", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text(tour.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Text(tour.startDateIso, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                      Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xFFECFDF5),
+                        border = BorderStroke(0.5.dp, Color(0xFFA7F3D0)),
+                      ) {
+                        Text(
+                          "${formatInr(budget.perPersonInr)}/p",
+                          fontSize = 11.sp,
+                          fontWeight = FontWeight.SemiBold,
+                          color = Color(0xFF047857),
+                          modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        )
+                      }
+                    }
                   }
                 }
               }
@@ -323,13 +401,13 @@ fun DashboardScreen(
             )
           }
         }
-        Spacer(Modifier.height(RiderSpacing.sm))
+        Spacer(Modifier.height(RiderSpacing.xs))
 
         if (slideItems.isEmpty()) {
           RiderEmptyState(
             icon = Icons.Default.PhotoLibrary,
             title = "No shared media yet",
-            subtitle = "Upload tour photos or videos to see them featured in the dashboard slideshow.",
+            subtitle = "Upload tour photos or videos in Media Hub to see them featured here.",
             ctaLabel = "Open Media Hub",
             onCtaClick = { onOpenMedia(selectedMediaTourId) },
           )
@@ -343,12 +421,13 @@ fun DashboardScreen(
             RiderHairlineCard(
               onClick = { onOpenMedia(item.tourId) },
               radius = RiderRadii.xl,
+              elevation = 3.dp,
               modifier = Modifier.fillMaxSize(),
             ) {
               Box(
                 modifier = Modifier
                   .fillMaxSize()
-                  .background(Brush.linearGradient(listOf(baseColor, Color(0xFF090D16))))
+                  .background(Brush.linearGradient(listOf(baseColor, Color(0xFF0F172A))))
                   .padding(RiderSpacing.md),
               ) {
                 Row(
@@ -358,7 +437,7 @@ fun DashboardScreen(
                   BadgeChip(item.tourTitle, Color.Black.copy(alpha = 0.5f), Color.White)
                   BadgeChip(
                     label = if (item.isVideo) "VIDEO" else "PHOTO",
-                    containerColor = if (item.isVideo) RiderAmber else RiderEmerald,
+                    containerColor = if (item.isVideo) ActionOrange else RiderEmerald,
                     contentColor = Color.White,
                   )
                 }
@@ -372,7 +451,7 @@ fun DashboardScreen(
                   Text(item.caption.ifBlank { item.fileName }, color = Color.White, style = MaterialTheme.typography.titleMedium)
                   Text(
                     "${item.locationLabel} • By ${item.memberName}",
-                    color = Color.White.copy(alpha = 0.84f),
+                    color = Color.White.copy(alpha = 0.85f),
                     style = MaterialTheme.typography.bodySmall,
                   )
                 }
@@ -392,7 +471,7 @@ fun DashboardScreen(
                   .height(6.dp)
                   .width(if (selected) 18.dp else 6.dp)
                   .clip(CircleShape)
-                  .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                  .background(if (selected) PrimaryIndigo else MaterialTheme.colorScheme.outlineVariant),
               )
             }
           }
@@ -403,15 +482,50 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun SummaryStatTile(title: String, value: String, modifier: Modifier, accent: Color) {
-  RiderHairlineCard(
-    modifier = modifier,
-    containerColor = MaterialTheme.colorScheme.surface,
-    radius = RiderRadii.md,
+private fun DashboardQuickPill(
+  icon: ImageVector,
+  label: String,
+  accent: Color,
+  modifier: Modifier,
+  onClick: () -> Unit,
+) {
+  Surface(
+    modifier = modifier
+      .clip(RoundedCornerShape(RiderRadii.md))
+      .clickable(onClick = onClick),
+    shape = RoundedCornerShape(RiderRadii.md),
+    color = accent.copy(alpha = 0.08f),
+    border = BorderStroke(1.dp, accent.copy(alpha = 0.22f)),
   ) {
-    Column(modifier = Modifier.padding(RiderSpacing.sm), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-      Text(title, style = MaterialTheme.typography.labelSmall, color = accent, fontWeight = FontWeight.SemiBold)
-      Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    Row(
+      modifier = Modifier.padding(horizontal = RiderSpacing.sm, vertical = 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.Center,
+    ) {
+      Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+      Spacer(Modifier.width(6.dp))
+      Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+  }
+}
+
+@Composable
+private fun SummaryMetricChip(
+  label: String,
+  value: String,
+  icon: ImageVector,
+  modifier: Modifier = Modifier,
+) {
+  Column(
+    modifier = modifier
+      .clip(RoundedCornerShape(10.dp))
+      .background(Color.White.copy(alpha = 0.18f))
+      .padding(horizontal = 4.dp, vertical = 8.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(2.dp),
+  ) {
+    Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+    Text(value, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 10.sp, maxLines = 1)
   }
 }

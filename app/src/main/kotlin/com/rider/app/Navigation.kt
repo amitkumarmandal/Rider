@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -24,7 +25,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.entryProvider
@@ -207,15 +210,14 @@ private fun LeftPanelShell(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(RiderSpacing.sm),
         ) {
-          Box(
+          Image(
+            painter = painterResource(id = R.drawable.rider_brand_logo),
+            contentDescription = "Rider App Icon",
+            contentScale = ContentScale.Crop,
             modifier = Modifier
-              .size(48.dp)
-              .clip(RoundedCornerShape(14.dp))
-              .background(Brush.linearGradient(listOf(PrimaryIndigo, SecondaryViolet))),
-            contentAlignment = Alignment.Center,
-          ) {
-            Icon(Icons.Default.TwoWheeler, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
-          }
+              .size(52.dp)
+              .clip(CircleShape),
+          )
           Column(modifier = Modifier.weight(1f)) {
             Text("Rider", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(
@@ -340,7 +342,7 @@ private fun LeftPanelShell(
             },
           )
           SideDrawerItem(
-            label = "Tour Create",
+            label = "Create Tour",
             icon = Icons.Default.AddRoad,
             selected = false,
             onClick = {
@@ -414,9 +416,6 @@ private fun LeftPanelShell(
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             actions = {
-              FilledTonalIconButton(onClick = { onOpenWizard(null, null, null, null) }) {
-                Icon(Icons.Default.Add, contentDescription = "Create Tour")
-              }
               IconButton(onClick = onOpenAuth) {
                 Icon(Icons.Default.AccountCircle, contentDescription = "Switch Profile")
               }
