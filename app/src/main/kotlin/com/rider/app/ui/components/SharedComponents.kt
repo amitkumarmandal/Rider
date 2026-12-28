@@ -1,13 +1,19 @@
 package com.rider.app.ui.components
 
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,27 +27,215 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rider.app.core.model.ConnectionTier
 import com.rider.app.core.model.LiveRiderBeacon
 import com.rider.app.core.model.TourStatus
-import com.rider.app.ui.theme.RiderAmber
-import com.rider.app.ui.theme.RiderCrimson
-import com.rider.app.ui.theme.RiderEmerald
-import com.rider.app.ui.theme.RiderIndigo
-import com.rider.app.ui.theme.RiderTeal
+import com.rider.app.ui.theme.*
 import java.text.NumberFormat
 import java.util.Locale
-import kotlin.math.cos
-import kotlin.math.sin
 
 fun formatInr(amount: Int): String {
-  val fmt = NumberFormat.getNumberInstance(Locale("en", "IN"))
+  val fmt = NumberFormat.getNumberInstance(Locale.forLanguageTag("en-IN"))
   return "₹${fmt.format(amount)}"
+}
+
+/**
+ * Restrained card with 1dp hairline border, subtle tonal fill, and GPU-accelerated press micro-interaction.
+ */
+@Composable
+fun RiderHairlineCard(
+  modifier: Modifier = Modifier,
+  onClick: (() -> Unit)? = null,
+  enabled: Boolean = true,
+  containerColor: Color = MaterialTheme.colorScheme.surface,
+  borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+  radius: Dp = RiderRadii.lg,
+  content: @Composable ColumnScope.() -> Unit,
+) {
+  val interactionSource = remember { MutableInteractionSource() }
+  val isPressed by interactionSource.collectIsPressedAsState()
+  val scale by animateFloatAsState(
+    targetValue = if (isPressed && onClick != null && enabled) RiderMotion.PressScale else 1f,
+    animationSpec = tween(durationMillis = RiderMotion.FastMs, easing = RiderMotion.EaseOutExpo),
+    label = "cardScale",
+  )
+
+  val baseModifier = modifier
+    .graphicsLayer {
+      scaleX = scale
+      scaleY = scale
+    }
+    .clip(RoundedCornerShape(radius))
+
+  if (onClick != null) {
+    Surface(
+      onClick = onClick,
+      enabled = enabled,
+      interactionSource = interactionSource,
+      shape = RoundedCornerShape(radius),
+      color = containerColor,
+      border = BorderStroke(1.dp, borderColor),
+      tonalElevation = 0.dp,
+      shadowElevation = 0.dp,
+      modifier = baseModifier.semantics { },
+    ) {
+      Column(content = content)
+    }
+  } else {
+    Surface(
+      shape = RoundedCornerShape(radius),
+      color = containerColor,
+      border = BorderStroke(1.dp, borderColor),
+      tonalElevation = 0.dp,
+      shadowElevation = 0.dp,
+      modifier = baseModifier,
+    ) {
+      Column(content = content)
+    }
+  }
+}
+
+@Composable
+fun RiderSectionHeader(
+  title: String,
+  modifier: Modifier = Modifier,
+  subtitle: String? = null,
+  actionLabel: String? = null,
+  onAction: (() -> Unit)? = null,
+) {
+  Row(
+    modifier = modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Column(modifier = Modifier.weight(1f).semantics { heading() }) {
+      Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+      if (!subtitle.isNullOrBlank()) {
+        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      }
+    }
+    if (actionLabel != null && onAction != null) {
+      TextButton(
+        onClick = onAction,
+        contentPadding = PaddingValues(horizontal = RiderSpacing.xs, vertical = RiderSpacing.xxs),
+      ) {
+        Text(actionLabel, style = MaterialTheme.typography.labelLarge)
+      }
+    }
+  }
+}
+
+@Composable
+fun RiderEmptyState(
+  icon: ImageVector,
+  title: String,
+  subtitle: String,
+  modifier: Modifier = Modifier,
+  ctaLabel: String? = null,
+  onCtaClick: (() -> Unit)? = null,
+) {
+  RiderHairlineCard(
+    modifier = modifier.fillMaxWidth(),
+    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = RiderSpacing.xl, vertical = RiderSpacing.xxl),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(RiderSpacing.sm),
+    ) {
+      Box(
+        modifier = Modifier
+          .size(56.dp)
+          .clip(CircleShape)
+          .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+      }
+      Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+      Text(
+        subtitle,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+      )
+      if (ctaLabel != null && onCtaClick != null) {
+        Spacer(Modifier.height(RiderSpacing.xxs))
+        Button(onClick = onCtaClick, shape = RoundedCornerShape(RiderRadii.pill)) {
+          Text(ctaLabel)
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun RiderSkeletonCard(
+  modifier: Modifier = Modifier,
+  height: Dp = 112.dp,
+) {
+  val transition = rememberInfiniteTransition(label = "skeleton")
+  val alpha by transition.animateFloat(
+    initialValue = 0.35f,
+    targetValue = 0.75f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(durationMillis = 850, easing = RiderMotion.EaseOutExpo),
+      repeatMode = RepeatMode.Reverse,
+    ),
+    label = "skeletonAlpha",
+  )
+  Surface(
+    modifier = modifier
+      .fillMaxWidth()
+      .height(height)
+      .graphicsLayer { this.alpha = alpha },
+    shape = RoundedCornerShape(RiderRadii.lg),
+    color = MaterialTheme.colorScheme.surfaceVariant,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+  ) {}
+}
+
+@Composable
+fun RiderInlineError(
+  message: String,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    modifier = modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(RiderRadii.md),
+    color = MaterialTheme.colorScheme.errorContainer,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.3f)),
+  ) {
+    Row(
+      modifier = Modifier.padding(RiderSpacing.sm),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(RiderSpacing.xs),
+    ) {
+      Icon(Icons.Default.ErrorOutline, contentDescription = "Error", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+      Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+    }
+  }
+}
+
+@Composable
+fun RiderDivider(modifier: Modifier = Modifier) {
+  HorizontalDivider(
+    modifier = modifier,
+    thickness = 1.dp,
+    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+  )
 }
 
 @Composable
@@ -64,18 +258,18 @@ fun CurrencyMaskText(
 @Composable
 fun StatusPill(status: TourStatus, modifier: Modifier = Modifier) {
   val (bg, fg) = when (status) {
-    TourStatus.ACTIVE -> Color(0xFFDCFCE7) to Color(0xFF166534)
+    TourStatus.ACTIVE -> Color(0xFFDCFCE7) to Color(0xFF065F46)
     TourStatus.PLANNING -> Color(0xFFFEF3C7) to Color(0xFF92400E)
     TourStatus.COMPLETED -> Color(0xFFE0F2FE) to Color(0xFF075985)
     TourStatus.CANCELLED -> Color(0xFFFEE2E2) to Color(0xFF991B1B)
   }
   Box(
     modifier = modifier
-      .clip(RoundedCornerShape(50))
+      .clip(RoundedCornerShape(RiderRadii.pill))
       .background(bg)
       .padding(horizontal = 10.dp, vertical = 4.dp)
   ) {
-    Text(status.displayName, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+    Text(status.displayName, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
   }
 }
 
@@ -88,11 +282,11 @@ fun BadgeChip(
 ) {
   Box(
     modifier = modifier
-      .clip(RoundedCornerShape(50))
+      .clip(RoundedCornerShape(RiderRadii.pill))
       .background(containerColor)
-      .padding(horizontal = 8.dp, vertical = 3.dp)
+      .padding(horizontal = 10.dp, vertical = 4.dp)
   ) {
-    Text(label, color = contentColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    Text(label, color = contentColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
   }
 }
 
@@ -105,24 +299,37 @@ fun LiveMetricsBar(
   perPersonRateInr: Int,
   modifier: Modifier = Modifier,
 ) {
-  Surface(
+  RiderHairlineCard(
     modifier = modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(14.dp),
-    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-    tonalElevation = 1.dp,
+    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+    radius = RiderRadii.md,
   ) {
     Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = RiderSpacing.sm, vertical = RiderSpacing.sm),
       horizontalArrangement = Arrangement.SpaceEvenly,
       verticalAlignment = Alignment.CenterVertically,
     ) {
       MetricCell("Days", "$days")
+      MetricDivider()
       MetricCell("Nights", "$nights")
+      MetricDivider()
       MetricCell("Pax", "$pax")
+      MetricDivider()
       MetricCell("Transit", transitLabel)
+      MetricDivider()
       MetricCell("Rate", formatInr(perPersonRateInr))
     }
   }
+}
+
+@Composable
+private fun MetricDivider() {
+  Box(
+    modifier = Modifier
+      .width(1.dp)
+      .height(22.dp)
+      .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+  )
 }
 
 @Composable
@@ -149,11 +356,11 @@ data class MapPinData(
 )
 
 enum class MapPinKind(val label: String, val color: Color) {
-  ORIGIN("Origin", Color(0xFF059669)),
-  DESTINATION("Dest", Color(0xFFDC2626)),
-  HOTEL("Stay", Color(0xFF7C3AED)),
-  FOOD("Food", Color(0xFFD97706)),
-  SPOT("Spot", Color(0xFF0284C7)),
+  ORIGIN("Origin", Color(0xFF047857)),
+  DESTINATION("Dest", Color(0xFFB91C1C)),
+  HOTEL("Stay", Color(0xFF6D28D9)),
+  FOOD("Food", Color(0xFFB45309)),
+  SPOT("Spot", Color(0xFF0B6E8C)),
 }
 
 @Composable
@@ -182,14 +389,15 @@ fun TacticalRouteMapCanvas(
 
   val bgColors = when (layerStyle) {
     MapLayerStyle.STANDARD -> listOf(Color(0xFFE2E8F0), Color(0xFFF1F5F9))
-    MapLayerStyle.SATELLITE -> listOf(Color(0xFF0F292E), Color(0xFF1E3A2F))
-    MapLayerStyle.HYBRID -> listOf(Color(0xFF111827), Color(0xFF1E293B))
+    MapLayerStyle.SATELLITE -> listOf(Color(0xFF0B252B), Color(0xFF17312A))
+    MapLayerStyle.HYBRID -> listOf(Color(0xFF0F172A), Color(0xFF1E293B))
   }
   val gridColor = if (layerStyle == MapLayerStyle.STANDARD) Color(0xFFCBD5E1) else Color(0xFF334155)
 
   BoxWithConstraints(
     modifier = modifier
-      .clip(RoundedCornerShape(18.dp))
+      .clip(RoundedCornerShape(RiderRadii.lg))
+      .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(RiderRadii.lg))
       .background(Brush.linearGradient(bgColors))
       .pointerInput(Unit) {
         detectTransformGestures { _, pan, zoom, _ ->
@@ -216,7 +424,6 @@ fun TacticalRouteMapCanvas(
     }
 
     Canvas(modifier = Modifier.fillMaxSize()) {
-      // Tactical map grid
       val step = 56f
       var x = 0f
       while (x < size.width) {
@@ -229,7 +436,6 @@ fun TacticalRouteMapCanvas(
         y += step
       }
 
-      // Draw route polyline connecting pins
       if (pins.size >= 2) {
         val routePath = Path()
         pins.forEachIndexed { idx, pin ->
@@ -243,7 +449,7 @@ fun TacticalRouteMapCanvas(
         )
         drawPath(
           path = routePath,
-          color = Color.White.copy(alpha = 0.6f),
+          color = Color.White.copy(alpha = 0.65f),
           style = Stroke(
             width = 2.5f,
             pathEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 14f)),
@@ -251,7 +457,6 @@ fun TacticalRouteMapCanvas(
         )
       }
 
-      // Draw accuracy rings & heading arrows for live rider beacons
       beacons.forEach { beacon ->
         val pt = project(beacon.lat, beacon.lng)
         val tierColor = when (beacon.tier) {
@@ -288,7 +493,6 @@ fun TacticalRouteMapCanvas(
       }
     }
 
-    // Interactive Pin Labels
     pins.forEach { pin ->
       val pt = project(pin.lat, pin.lng)
       if (pt.x in -30f..(widthPx + 30f) && pt.y in -30f..(heightPx + 30f)) {
@@ -296,7 +500,7 @@ fun TacticalRouteMapCanvas(
           horizontalAlignment = Alignment.CenterHorizontally,
           modifier = Modifier
             .offset { androidx.compose.ui.unit.IntOffset((pt.x - 28f).toInt(), (pt.y - 28f).toInt()) }
-            .clickable { onPinSelected(pin) },
+            .clickable(role = Role.Button) { onPinSelected(pin) },
         ) {
           Box(
             modifier = Modifier
@@ -310,7 +514,7 @@ fun TacticalRouteMapCanvas(
           }
           Surface(
             shape = RoundedCornerShape(6.dp),
-            color = Color.Black.copy(alpha = 0.72f),
+            color = Color.Black.copy(alpha = 0.78f),
           ) {
             Text(
               pin.title,
@@ -318,51 +522,49 @@ fun TacticalRouteMapCanvas(
               fontSize = 9.sp,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             )
           }
         }
       }
     }
 
-    // Live Rider Beacon Badges + Off-screen Edge Pointers
     beacons.forEach { beacon ->
       val pt = project(beacon.lat, beacon.lng)
       val inside = pt.x in 20f..(widthPx - 20f) && pt.y in 20f..(heightPx - 20f)
       if (inside) {
         Surface(
           shape = RoundedCornerShape(8.dp),
-          color = Color(0xFF0F172A).copy(alpha = 0.88f),
+          color = Color(0xFF0F172A).copy(alpha = 0.9f),
           modifier = Modifier
             .offset { androidx.compose.ui.unit.IntOffset((pt.x - 36f).toInt(), (pt.y + 18f).toInt()) }
-            .clickable { onBeaconSelected(beacon) },
+            .clickable(role = Role.Button) { onBeaconSelected(beacon) },
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
           ) {
             Text(beacon.memberName.substringBefore(" "), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-            Text(beacon.source, color = RiderAmber, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Text(beacon.source, color = Color(0xFFFBBF24), fontSize = 9.sp, fontWeight = FontWeight.Bold)
           }
         }
       } else {
-        // Off-screen edge pointer showing rider + distance from leader
         val clampedX = pt.x.coerceIn(24f, widthPx - 110f)
         val clampedY = pt.y.coerceIn(24f, heightPx - 40f)
         Surface(
           shape = RoundedCornerShape(50),
-          color = RiderCrimson.copy(alpha = 0.9f),
+          color = RiderCrimson.copy(alpha = 0.92f),
           modifier = Modifier
             .offset { androidx.compose.ui.unit.IntOffset(clampedX.toInt(), clampedY.toInt()) }
-            .clickable { onBeaconSelected(beacon) },
+            .clickable(role = Role.Button) { onBeaconSelected(beacon) },
         ) {
           Text(
             "↗ ${beacon.memberName.substringBefore(" ")} ${"%.1f".format(beacon.distanceFromLeaderKm)}km",
             color = Color.White,
             fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
           )
         }
       }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -85,8 +86,8 @@ fun TourMapScreen(
     topBar = {
       if (!isFullscreen) {
         TopAppBar(
-          title = { Text("Tour Map • ${tour.destination}") },
-          navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) } },
+          title = { Text("Tour Map • ${tour.destination}", fontWeight = FontWeight.Bold) },
+          navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
           actions = {
             IconButton(onClick = { showDirectionsSheet = true }) {
               Icon(Icons.Default.Directions, contentDescription = "Directions Sheet")

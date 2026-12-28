@@ -1,17 +1,27 @@
 package com.rider.app
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import com.rider.app.core.model.UserRole
 import com.rider.app.data.RiderRepository
+import com.rider.app.ui.components.RiderDivider
 import com.rider.app.ui.screens.admin.AdminScreen
 import com.rider.app.ui.screens.auth.AuthScreen
 import com.rider.app.ui.screens.calendar.SmartCalendarScreen
@@ -23,6 +33,7 @@ import com.rider.app.ui.screens.media.MediaHubScreen
 import com.rider.app.ui.screens.tours.TourListScreen
 import com.rider.app.ui.screens.voting.VotingScreen
 import com.rider.app.ui.screens.wizard.TourWizardScreen
+import com.rider.app.ui.theme.RiderMotion
 
 @Composable
 fun RiderNavigation(repository: RiderRepository) {
@@ -110,14 +121,17 @@ fun RiderNavigation(repository: RiderRepository) {
         Scaffold(
           topBar = {
             @OptIn(ExperimentalMaterial3Api::class)
-            TopAppBar(
-              title = { Text("Rider Admin") },
-              navigationIcon = {
-                IconButton(onClick = { backStack.removeLastOrNull() }) {
-                  Icon(Icons.Default.ArrowBack, null)
-                }
-              },
-            )
+            Column {
+              TopAppBar(
+                title = { Text("Rider Admin", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                  IconButton(onClick = { backStack.removeLastOrNull() }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                  }
+                },
+              )
+              RiderDivider()
+            }
           },
         ) { pad ->
           Box(modifier = Modifier.padding(pad)) {
@@ -165,35 +179,62 @@ private fun HomeTabsShell(
 
   Scaffold(
     topBar = {
-      TopAppBar(
-        title = { Text("Rider • ${tabs[selectedTab].first}") },
-        actions = {
-          if (currentUser?.role == UserRole.ADMIN) {
-            IconButton(onClick = onOpenAdmin) {
-              Icon(Icons.Default.AdminPanelSettings, contentDescription = "Admin Console")
+      Column {
+        TopAppBar(
+          title = {
+            Column {
+              Text(tabs[selectedTab].first, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+              Text(
+                "Rider • ${currentUser?.name ?: "Guest"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
             }
-          }
-          IconButton(onClick = onOpenAuth) {
-            Icon(Icons.Default.AccountCircle, contentDescription = "Switch Profile")
-          }
-        },
-      )
+          },
+          colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+          actions = {
+            if (currentUser?.role == UserRole.ADMIN) {
+              IconButton(onClick = onOpenAdmin) {
+                Icon(Icons.Default.AdminPanelSettings, contentDescription = "Admin Console")
+              }
+            }
+            IconButton(onClick = onOpenAuth) {
+              Icon(Icons.Default.AccountCircle, contentDescription = "Switch Profile")
+            }
+          },
+        )
+        RiderDivider()
+      }
     },
     bottomBar = {
-      NavigationBar {
-        tabs.forEachIndexed { idx, (label, icon) ->
-          NavigationBarItem(
-            selected = selectedTab == idx,
-            onClick = { onSelectTab(idx) },
-            icon = { Icon(icon, contentDescription = label) },
-            label = { Text(label) },
-          )
+      Column {
+        RiderDivider()
+        NavigationBar(
+          containerColor = MaterialTheme.colorScheme.surface,
+          tonalElevation = 0.dp,
+        ) {
+          tabs.forEachIndexed { idx, (label, icon) ->
+            NavigationBarItem(
+              selected = selectedTab == idx,
+              onClick = { onSelectTab(idx) },
+              icon = { Icon(icon, contentDescription = label) },
+              label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+            )
+          }
         }
       }
     },
   ) { innerPadding ->
-    Box(modifier = Modifier.padding(innerPadding)) {
-      when (selectedTab) {
+    AnimatedContent(
+      targetState = selectedTab,
+      transitionSpec = {
+        fadeIn(tween(RiderMotion.NormalMs, easing = RiderMotion.EaseOutExpo)) togetherWith
+          fadeOut(tween(RiderMotion.FastMs, easing = RiderMotion.EaseOutExpo))
+      },
+      label = "homeTabTransition",
+      modifier = Modifier.padding(innerPadding),
+    ) { tab ->
+      when (tab) {
         0 -> DashboardScreen(
           repository = repository,
           onOpenTourDetails = onOpenTourDetails,

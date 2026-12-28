@@ -21,8 +21,14 @@ import androidx.compose.ui.unit.dp
 import com.rider.app.core.model.*
 import com.rider.app.data.RiderRepository
 import com.rider.app.ui.components.BadgeChip
+import com.rider.app.ui.components.RiderDivider
+import com.rider.app.ui.components.RiderEmptyState
+import com.rider.app.ui.components.RiderHairlineCard
+import com.rider.app.ui.components.RiderSectionHeader
 import com.rider.app.ui.theme.RiderAmber
 import com.rider.app.ui.theme.RiderEmerald
+import com.rider.app.ui.theme.RiderRadii
+import com.rider.app.ui.theme.RiderSpacing
 import com.rider.app.ui.theme.RiderTeal
 import kotlinx.coroutines.launch
 
@@ -123,25 +129,23 @@ fun MediaHubScreen(
     }
 
     LazyColumn(
-      contentPadding = PaddingValues(16.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+      contentPadding = PaddingValues(RiderSpacing.md),
+      verticalArrangement = Arrangement.spacedBy(RiderSpacing.sm),
     ) {
       if (visibleMedia.isEmpty()) {
         item {
-          Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-              Icon(Icons.Default.PhotoLibrary, null, modifier = Modifier.size(40.dp), tint = RiderTeal)
-              Spacer(Modifier.height(6.dp))
-              Text("No media uploaded to this folder yet.")
-              Text("Tap Upload to share photos or videos to a specific tour location.", style = MaterialTheme.typography.bodySmall)
-            }
-          }
+          RiderEmptyState(
+            icon = Icons.Default.PhotoLibrary,
+            title = "No media in this folder yet",
+            subtitle = "Tap Upload to share photos or videos tagged to a specific tour location.",
+            ctaLabel = "Upload Media",
+            onCtaClick = { showUploadDialog = true },
+          )
         }
       } else {
         items(visibleMedia, key = { it.id }) { media ->
-          ElevatedCard(
+          RiderHairlineCard(
             onClick = { previewMedia = media },
-            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth(),
           ) {
             Column {

@@ -10,6 +10,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,11 +28,15 @@ import com.rider.app.core.platform.ShareIntents
 import com.rider.app.core.security.CryptoStore
 import com.rider.app.data.RiderRepository
 import com.rider.app.ui.components.BadgeChip
+import com.rider.app.ui.components.RiderDivider
+import com.rider.app.ui.components.RiderHairlineCard
 import com.rider.app.ui.components.StatusPill
 import com.rider.app.ui.components.formatInr
 import com.rider.app.ui.theme.RiderAmber
 import com.rider.app.ui.theme.RiderCrimson
 import com.rider.app.ui.theme.RiderEmerald
+import com.rider.app.ui.theme.RiderRadii
+import com.rider.app.ui.theme.RiderSpacing
 import com.rider.app.ui.theme.RiderTeal
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -85,45 +90,53 @@ fun TourDetailsScreen(
 
   Scaffold(
     topBar = {
-      TopAppBar(
-        title = { Text(if (isWorkbenchMode) "Workbench • ${workbenchTabs[workbenchTabIdx]}" else "Tour Details") },
-        navigationIcon = {
-          IconButton(onClick = { if (isWorkbenchMode) isWorkbenchMode = false else onBack() }) {
-            Icon(Icons.Default.ArrowBack, contentDescription = "Back")
-          }
-        },
-        actions = {
-          if (tours.size > 1) {
-            IconButton(
-              enabled = pagerState.currentPage > 0,
-              onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } },
-            ) { Icon(Icons.Default.ChevronLeft, null) }
-            IconButton(
-              enabled = pagerState.currentPage < tours.lastIndex,
-              onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) } },
-            ) { Icon(Icons.Default.ChevronRight, null) }
-          }
-        },
-      )
+      Column {
+        TopAppBar(
+          title = { Text(if (isWorkbenchMode) "Workbench • ${workbenchTabs[workbenchTabIdx]}" else "Tour Details", fontWeight = FontWeight.Bold) },
+          navigationIcon = {
+            IconButton(onClick = { if (isWorkbenchMode) isWorkbenchMode = false else onBack() }) {
+              Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+          },
+          actions = {
+            if (tours.size > 1) {
+              IconButton(
+                enabled = pagerState.currentPage > 0,
+                onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } },
+              ) { Icon(Icons.Default.ChevronLeft, contentDescription = "Previous tour") }
+              IconButton(
+                enabled = pagerState.currentPage < tours.lastIndex,
+                onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) } },
+              ) { Icon(Icons.Default.ChevronRight, contentDescription = "Next tour") }
+            }
+          },
+        )
+        RiderDivider()
+      }
     },
     bottomBar = {
       if (isWorkbenchMode) {
-        Surface(tonalElevation = 4.dp) {
-          Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            OutlinedButton(
-              enabled = workbenchTabIdx > 0,
-              onClick = { workbenchTabIdx-- },
-            ) { Text("Previous") }
-            Text("${workbenchTabIdx + 1} / ${workbenchTabs.size}", modifier = Modifier.align(Alignment.CenterVertically))
-            Button(
-              onClick = {
-                if (workbenchTabIdx < workbenchTabs.lastIndex) workbenchTabIdx++
-                else isWorkbenchMode = false
-              },
-            ) { Text(if (workbenchTabIdx < workbenchTabs.lastIndex) "Next" else "Done") }
+        Column {
+          RiderDivider()
+          Surface(color = MaterialTheme.colorScheme.surface) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = RiderSpacing.md, vertical = RiderSpacing.sm),
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              OutlinedButton(
+                enabled = workbenchTabIdx > 0,
+                onClick = { workbenchTabIdx-- },
+                shape = RoundedCornerShape(RiderRadii.pill),
+              ) { Text("Previous") }
+              Text("${workbenchTabIdx + 1} / ${workbenchTabs.size}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.align(Alignment.CenterVertically))
+              Button(
+                onClick = {
+                  if (workbenchTabIdx < workbenchTabs.lastIndex) workbenchTabIdx++
+                  else isWorkbenchMode = false
+                },
+                shape = RoundedCornerShape(RiderRadii.pill),
+              ) { Text(if (workbenchTabIdx < workbenchTabs.lastIndex) "Next" else "Done") }
+            }
           }
         }
       }
@@ -293,16 +306,16 @@ private fun HeroOverviewPage(
 
     // Budget Summary Card
     item {
-      ElevatedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      RiderHairlineCard(radius = RiderRadii.lg, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(RiderSpacing.md), verticalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
           Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Column {
-              Text("Total Itemized Estimate", style = MaterialTheme.typography.labelSmall)
-              Text(formatInr(budget.totalInr), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+              Text("Total Itemized Estimate", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              Text(formatInr(budget.totalInr), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
             Column(horizontalAlignment = Alignment.End) {
-              Text("Per Person", style = MaterialTheme.typography.labelSmall)
-              Text(formatInr(budget.perPersonInr), style = MaterialTheme.typography.titleMedium, color = RiderTeal, fontWeight = FontWeight.Bold)
+              Text("Per Person", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              Text(formatInr(budget.perPersonInr), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             }
           }
           Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {

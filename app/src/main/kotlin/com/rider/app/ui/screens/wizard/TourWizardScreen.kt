@@ -5,6 +5,11 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -33,9 +38,14 @@ import com.rider.app.data.RiderRepository
 import com.rider.app.location.RidingLocationService
 import com.rider.app.ui.components.BadgeChip
 import com.rider.app.ui.components.LiveMetricsBar
+import com.rider.app.ui.components.RiderDivider
+import com.rider.app.ui.components.RiderInlineError
 import com.rider.app.ui.components.formatInr
 import com.rider.app.ui.theme.RiderAmber
 import com.rider.app.ui.theme.RiderEmerald
+import com.rider.app.ui.theme.RiderMotion
+import com.rider.app.ui.theme.RiderRadii
+import com.rider.app.ui.theme.RiderSpacing
 import com.rider.app.ui.theme.RiderTeal
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -76,6 +86,7 @@ fun TourWizardScreen(
   var viaStopInput by remember { mutableStateOf("") }
   var reviewSubTab by remember { mutableIntStateOf(0) }
   var showAddMemberDialog by remember { mutableStateOf(false) }
+  var stepValidationError by remember { mutableStateOf<String?>(null) }
 
   var draft by remember {
     val seedMember = currentUser?.let {
@@ -191,44 +202,71 @@ fun TourWizardScreen(
       }
     },
     bottomBar = {
-      Surface(tonalElevation = 4.dp) {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-          OutlinedButton(
-            onClick = { if (currentStep > 0) currentStep-- else showDiscardDialog = true },
+      Column {
+        RiderDivider()
+        Surface(color = MaterialTheme.colorScheme.surface) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = RiderSpacing.md, vertical = RiderSpacing.sm),
+            horizontalArrangement = Arrangement.SpaceBetween,
           ) {
-            Text(if (currentStep == 0) "Discard" else "Previous")
-          }
-          if (currentStep < 4) {
-            Button(onClick = { currentStep++ }) {
-              Text("Next: ${stepLabels[currentStep + 1]}")
-            }
-          } else {
-            Button(
-              onClick = {
-                scope.launch {
-                  val saved = repository.saveTour(draft, deduplicate = true)
-                  onTourSaved(saved.id)
-                }
-              },
+            OutlinedButton(
+              onClick = { if (currentStep > 0) currentStep-- else showDiscardDialog = true },
+              shape = RoundedCornerShape(RiderRadii.pill),
             ) {
-              Icon(Icons.Default.CheckCircle, null, modifier = Modifier.size(18.dp))
-              Spacer(Modifier.width(6.dp))
-              Text("Save & Launch")
+              Text(if (currentStep == 0) "Discard" else "Previous")
+            }
+            if (currentStep < 4) {
+              Button(
+                onClick = {
+                  if (currentStep == 0 && (draft.origin.isBlank() || draft.destination.isBlank())) {
+                    stepValidationError = "Please enter both an origin and destination city before continuing."
+                  } else {
+                    stepValidationError = null
+                    currentStep++
+                  }
+                },
+                shape = RoundedCornerShape(RiderRadii.pill),
+              ) {
+                Text("Next: ${stepLabels[currentStep + 1]}")
+              }
+            } else {
+              Button(
+                onClick = {
+                  scope.launch {
+                    val saved = repository.saveTour(draft, deduplicate = true)
+                    onTourSaved(saved.id)
+                  }
+                },
+                shape = RoundedCornerShape(RiderRadii.pill),
+              ) {
+                Icon(Icons.Default.CheckCircle, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Save & Launch")
+              }
             }
           }
         }
       }
     },
   ) { innerPadding ->
-    LazyColumn(
+    AnimatedContent(
+      targetState = currentStep,
+      transitionSpec = {
+        fadeIn(tween(RiderMotion.NormalMs, easing = RiderMotion.EaseOutExpo)) togetherWith
+          fadeOut(tween(RiderMotion.FastMs, easing = RiderMotion.EaseOutExpo))
+      },
+      label = "wizardStep",
       modifier = Modifier.fillMaxSize().padding(innerPadding),
-      contentPadding = PaddingValues(16.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-      when (currentStep) {
+    ) { step ->
+      LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(RiderSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(RiderSpacing.md),
+      ) {
+        stepValidationError?.let { err ->
+          item { RiderInlineError(err) }
+        }
+        when (step) {
         0 -> {
           item {
             Text("Step 0 — Tour Basics", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -896,6 +934,7 @@ fun TourWizardScreen(
           }
         }
       }
+    }
     }
   }
 

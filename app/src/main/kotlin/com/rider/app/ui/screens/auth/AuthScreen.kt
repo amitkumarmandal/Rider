@@ -1,5 +1,10 @@
 package com.rider.app.ui.screens.auth
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,9 +23,11 @@ import androidx.compose.ui.unit.dp
 import com.rider.app.core.model.RegistrationStatus
 import com.rider.app.core.model.RiderUser
 import com.rider.app.data.RiderRepository
-import com.rider.app.ui.theme.RiderAmber
-import com.rider.app.ui.theme.RiderTeal
-import com.rider.app.ui.theme.RiderTealDark
+import com.rider.app.ui.components.BadgeChip
+import com.rider.app.ui.components.RiderHairlineCard
+import com.rider.app.ui.components.RiderInlineError
+import com.rider.app.ui.components.RiderSectionHeader
+import com.rider.app.ui.theme.*
 import kotlinx.coroutines.launch
 
 @Composable
@@ -36,93 +43,127 @@ fun AuthScreen(
   var phone by remember { mutableStateOf("") }
   var homeCity by remember { mutableStateOf("Pune") }
   var bikeModel by remember { mutableStateOf("") }
-  var statusBanner by remember { mutableStateOf<String?>(null) }
+  var errorMessage by remember { mutableStateOf<String?>(null) }
+  var infoMessage by remember { mutableStateOf<String?>(null) }
 
   Column(
     modifier = Modifier
       .fillMaxSize()
       .verticalScroll(rememberScrollState()),
+    horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     Box(
       modifier = Modifier
         .fillMaxWidth()
-        .background(Brush.linearGradient(listOf(RiderTealDark, RiderTeal, RiderAmber)))
-        .padding(horizontal = 24.dp, vertical = 40.dp),
+        .background(Brush.linearGradient(listOf(RiderTealDark, RiderTeal)))
+        .padding(horizontal = RiderSpacing.xl, vertical = 44.dp),
     ) {
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Column(
+        modifier = Modifier.widthIn(max = 560.dp).align(Alignment.CenterStart),
+        verticalArrangement = Arrangement.spacedBy(RiderSpacing.xs),
+      ) {
         Icon(Icons.Default.TwoWheeler, contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp))
-        Text("Rider", style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.ExtraBold)
-        Text("Group Tour Planner, Smart Holiday Finder, Live Convoy GPS & Shared Ledger", color = Color.White.copy(alpha = 0.9f))
+        Text("Rider", style = MaterialTheme.typography.displaySmall, color = Color.White)
+        Text(
+          "Group Tour Planner, Smart Holiday Finder, Live Convoy GPS & Shared Ledger",
+          style = MaterialTheme.typography.bodyMedium,
+          color = Color.White.copy(alpha = 0.86f),
+        )
       }
     }
 
     Column(
-      modifier = Modifier.padding(20.dp),
-      verticalArrangement = Arrangement.spacedBy(16.dp),
+      modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(RiderSpacing.lg),
+      verticalArrangement = Arrangement.spacedBy(RiderSpacing.md),
     ) {
-      statusBanner?.let { msg ->
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-          Text(msg, modifier = Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
+      errorMessage?.let { RiderInlineError(it) }
+      infoMessage?.let { msg ->
+        RiderHairlineCard(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)) {
+          Text(msg, modifier = Modifier.padding(RiderSpacing.sm), style = MaterialTheme.typography.bodySmall)
         }
       }
 
-      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        FilterChip(selected = !isRegisterMode, onClick = { isRegisterMode = false }, label = { Text("Quick Sign-In") })
-        FilterChip(selected = isRegisterMode, onClick = { isRegisterMode = true }, label = { Text("New Member Registration") })
+      Row(horizontalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
+        FilterChip(
+          selected = !isRegisterMode,
+          onClick = { isRegisterMode = false; errorMessage = null },
+          label = { Text("Quick Sign-In") },
+        )
+        FilterChip(
+          selected = isRegisterMode,
+          onClick = { isRegisterMode = true; errorMessage = null; infoMessage = null },
+          label = { Text("New Member Registration") },
+        )
       }
 
-      if (!isRegisterMode) {
-        Text("Select Account / Role Profile", style = MaterialTheme.typography.titleMedium)
-        users.forEach { user: RiderUser ->
-          OutlinedCard(
-            onClick = {
-              if (user.status != RegistrationStatus.APPROVED) {
-                statusBanner = "${user.name} is ${user.status.name}. Approve this user from Admin Console first."
-              } else {
-                repository.switchUser(user.id)
-                onSignedIn()
+      AnimatedContent(
+        targetState = isRegisterMode,
+        transitionSpec = {
+          fadeIn(tween(RiderMotion.NormalMs, easing = RiderMotion.EaseOutExpo)) togetherWith
+            fadeOut(tween(RiderMotion.FastMs, easing = RiderMotion.EaseOutExpo))
+        },
+        label = "authMode",
+      ) { register ->
+        if (!register) {
+          Column(verticalArrangement = Arrangement.spacedBy(RiderSpacing.sm)) {
+            RiderSectionHeader(title = "Select Account / Role Profile")
+            users.forEach { user: RiderUser ->
+              RiderHairlineCard(
+                onClick = {
+                  if (user.status != RegistrationStatus.APPROVED) {
+                    errorMessage = "${user.name} is ${user.status.name}. Approve this user from Admin Console first."
+                  } else {
+                    errorMessage = null
+                    repository.switchUser(user.id)
+                    onSignedIn()
+                  }
+                },
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(RiderSpacing.md),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(user.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text("${user.email} • ${user.homeCity}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                  }
+                  BadgeChip(
+                    label = "${user.role.name} • ${user.status.name}",
+                    containerColor = if (user.status == RegistrationStatus.APPROVED) RiderEmerald.copy(0.14f) else RiderAmber.copy(0.16f),
+                    contentColor = if (user.status == RegistrationStatus.APPROVED) RiderEmerald else RiderAmber,
+                  )
+                }
               }
-            },
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth(),
-          ) {
-            Row(
-              modifier = Modifier.fillMaxWidth().padding(14.dp),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Column {
-                Text(user.name, fontWeight = FontWeight.Bold)
-                Text("${user.email} • ${user.homeCity}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-              }
-              AssistChip(
-                onClick = {},
-                label = { Text("${user.role.name} (${user.status.name})") },
-              )
             }
           }
-        }
-      } else {
-        OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone (+91...)") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = homeCity, onValueChange = { homeCity = it }, label = { Text("Home / Departure City") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = bikeModel, onValueChange = { bikeModel = it }, label = { Text("Motorcycle / Vehicle (optional)") }, modifier = Modifier.fillMaxWidth())
-        Button(
-          onClick = {
-            if (name.isBlank() || email.isBlank()) {
-              statusBanner = "Please enter your name and email."
-            } else {
-              scope.launch {
-                repository.registerUser(name, email, phone, homeCity, bikeModel)
-                statusBanner = "Registration submitted for $name! An Admin can approve your account in the Admin tab."
-                isRegisterMode = false
-              }
+        } else {
+          Column(verticalArrangement = Arrangement.spacedBy(RiderSpacing.sm)) {
+            OutlinedTextField(value = name, onValueChange = { name = it; errorMessage = null }, label = { Text("Full Name *") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = email, onValueChange = { email = it; errorMessage = null }, label = { Text("Email *") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone (+91...)") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = homeCity, onValueChange = { homeCity = it }, label = { Text("Home / Departure City") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = bikeModel, onValueChange = { bikeModel = it }, label = { Text("Motorcycle / Vehicle (optional)") }, modifier = Modifier.fillMaxWidth())
+            Button(
+              onClick = {
+                if (name.isBlank() || email.isBlank()) {
+                  errorMessage = "Please enter both your full name and email address."
+                } else {
+                  errorMessage = null
+                  scope.launch {
+                    repository.registerUser(name, email, phone, homeCity, bikeModel)
+                    infoMessage = "Registration submitted for $name! An Admin can approve your account in the Admin Console."
+                    isRegisterMode = false
+                  }
+                }
+              },
+              shape = RoundedCornerShape(RiderRadii.pill),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text("Submit Registration for Admin Approval")
             }
-          },
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Text("Submit Registration for Admin Approval")
+          }
         }
       }
     }

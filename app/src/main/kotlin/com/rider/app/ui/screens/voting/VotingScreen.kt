@@ -1,10 +1,13 @@
 package com.rider.app.ui.screens.voting
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -15,11 +18,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.rider.app.core.model.*
 import com.rider.app.data.RiderRepository
-import com.rider.app.ui.components.BadgeChip
-import com.rider.app.ui.components.formatInr
-import com.rider.app.ui.theme.RiderAmber
-import com.rider.app.ui.theme.RiderEmerald
-import com.rider.app.ui.theme.RiderTeal
+import com.rider.app.ui.components.*
+import com.rider.app.ui.theme.*
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.util.UUID
@@ -39,67 +39,80 @@ fun VotingScreen(
   var banner by remember { mutableStateOf<String?>(null) }
 
   Column(modifier = Modifier.fillMaxSize()) {
-    Surface(tonalElevation = 2.dp) {
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(16.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Column {
-          Text("Tour Voting & Polls", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-          Text("Vote tour options, Yes/No, comment & @tag members", style = MaterialTheme.typography.bodySmall)
-        }
-        if (currentUser?.role == UserRole.ADMIN || currentUser?.role == UserRole.LEADER) {
-          FilledTonalButton(onClick = { showCreatePoll = true }) {
-            Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("Create Poll")
-          }
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = RiderSpacing.md, vertical = RiderSpacing.sm),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      RiderSectionHeader(
+        title = "Tour Voting & Polls",
+        subtitle = "Compare candidate rides, vote & @tag members",
+        modifier = Modifier.weight(1f),
+      )
+      if (currentUser?.role == UserRole.ADMIN || currentUser?.role == UserRole.LEADER) {
+        FilledTonalButton(
+          onClick = { showCreatePoll = true },
+          shape = RoundedCornerShape(RiderRadii.pill),
+        ) {
+          Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(4.dp))
+          Text("Create Poll")
         }
       }
     }
 
     banner?.let { msg ->
-      Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+      Surface(
+        shape = RoundedCornerShape(RiderRadii.md),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = RiderSpacing.md, vertical = RiderSpacing.xxs),
       ) {
-        Text(msg, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+        Text(msg, modifier = Modifier.padding(RiderSpacing.sm), style = MaterialTheme.typography.bodySmall)
       }
     }
 
     LazyColumn(
-      contentPadding = PaddingValues(16.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
+      contentPadding = PaddingValues(RiderSpacing.md),
+      verticalArrangement = Arrangement.spacedBy(RiderSpacing.md),
     ) {
-      items(polls, key = { it.id }) { poll ->
-        PollCard(
-          poll = poll,
-          users = users,
-          currentUser = currentUser,
-          onVote = { selectedOpts, resp, note ->
-            scope.launch {
-              repository.castVote(poll.id, selectedOpts, resp, note)
-              banner = "Vote recorded for \"${poll.title}\""
-            }
-          },
-          onAddComment = { text, tagged ->
-            scope.launch {
-              repository.addPollComment(poll.id, text, tagged)
-              if (tagged.isNotEmpty()) {
-                banner = "Tagged & notified: ${tagged.joinToString(", ") { it.name }}"
+      if (polls.isEmpty()) {
+        item {
+          RiderEmptyState(
+            icon = Icons.Default.HowToVote,
+            title = "No active tour polls",
+            subtitle = "Admins and Trip Leaders can create polls to vote on upcoming tour destinations and dates.",
+          )
+        }
+      } else {
+        items(polls, key = { it.id }) { poll ->
+          PollCard(
+            poll = poll,
+            users = users,
+            currentUser = currentUser,
+            onVote = { selectedOpts, resp, note ->
+              scope.launch {
+                repository.castVote(poll.id, selectedOpts, resp, note)
+                banner = "Vote recorded for \"${poll.title}\""
               }
-            }
-          },
-          onConvertToTour = { optionId ->
-            scope.launch {
-              val created = repository.convertPollToTour(poll.id, optionId)
-              if (created != null) {
-                onTourCreatedFromPoll(created.id)
+            },
+            onAddComment = { text, tagged ->
+              scope.launch {
+                repository.addPollComment(poll.id, text, tagged)
+                if (tagged.isNotEmpty()) {
+                  banner = "Tagged & notified: ${tagged.joinToString(", ") { it.name }}"
+                }
               }
-            }
-          },
-        )
+            },
+            onConvertToTour = { optionId ->
+              scope.launch {
+                val created = repository.convertPollToTour(poll.id, optionId)
+                if (created != null) {
+                  onTourCreatedFromPoll(created.id)
+                }
+              }
+            },
+          )
+        }
       }
     }
   }
@@ -146,32 +159,40 @@ private fun PollCard(
     else users.filter { it.name.contains(mentionQuery, ignoreCase = true) }.take(4)
   }
 
-  ElevatedCard(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+  RiderHairlineCard {
+    Column(modifier = Modifier.padding(RiderSpacing.md), verticalArrangement = Arrangement.spacedBy(RiderSpacing.sm)) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Column(modifier = Modifier.weight(1f)) {
-          Text(poll.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-          Text("By ${poll.createdByName} • Deadline ${poll.deadlineIso}", style = MaterialTheme.typography.labelSmall)
+          Text(poll.title, style = MaterialTheme.typography.titleMedium)
+          Text(
+            "By ${poll.createdByName} • Deadline ${poll.deadlineIso}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
         }
         BadgeChip(
           label = if (poll.isClosed) "CLOSED" else "${poll.votes.size} VOTES",
-          containerColor = if (poll.isClosed) Color.Gray.copy(alpha = 0.2f) else RiderTeal.copy(alpha = 0.16f),
-          contentColor = if (poll.isClosed) Color.DarkGray else RiderTeal,
+          containerColor = if (poll.isClosed) Color.Gray.copy(alpha = 0.2f) else MaterialTheme.colorScheme.primaryContainer,
+          contentColor = if (poll.isClosed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
         )
       }
-      Text(poll.description, style = MaterialTheme.typography.bodySmall)
+      Text(poll.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-      // Tour Options
       poll.options.forEach { opt ->
         val votesForOpt = poll.votes.count { opt.id in it.selectedOptionIds }
-        val pct = if (poll.votes.isEmpty()) 0f else votesForOpt.toFloat() / poll.votes.size
+        val rawPct = if (poll.votes.isEmpty()) 0f else votesForOpt.toFloat() / poll.votes.size
+        val animatedPct by animateFloatAsState(
+          targetValue = rawPct,
+          animationSpec = tween(RiderMotion.NormalMs, easing = RiderMotion.EaseOutExpo),
+          label = "pollProgress",
+        )
         val isChecked = opt.id in selectedOptionIds
 
-        OutlinedCard(
+        RiderHairlineCard(
           onClick = {
             if (!poll.isClosed) {
               selectedOptionIds =
@@ -179,29 +200,30 @@ private fun PollCard(
                 else (selectedOptionIds + opt.id).distinct()
             }
           },
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.fillMaxWidth(),
+          containerColor = if (isChecked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+          borderColor = if (isChecked) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+          radius = RiderRadii.md,
         ) {
-          Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Column(modifier = Modifier.padding(RiderSpacing.sm), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
+              Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Checkbox(checked = isChecked, onCheckedChange = null)
                 Spacer(Modifier.width(6.dp))
                 Column {
-                  Text(opt.title, fontWeight = FontWeight.Bold)
+                  Text(opt.title, style = MaterialTheme.typography.titleSmall)
                   Text("${opt.origin} → ${opt.destination} • ${opt.durationDays}D • ${opt.distanceKm} km", style = MaterialTheme.typography.bodySmall)
                 }
               }
-              Text(formatInr(opt.estimatedCostInr), fontWeight = FontWeight.Bold, color = RiderTeal)
+              Text(formatInr(opt.estimatedCostInr), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
-            Text("Spots: ${opt.highlightSpots.joinToString(", ")}", style = MaterialTheme.typography.labelSmall)
-            Text("Dates: ${opt.proposedDates}", style = MaterialTheme.typography.labelSmall)
-            LinearProgressIndicator(progress = { pct }, modifier = Modifier.fillMaxWidth().height(6.dp))
-            Text("$votesForOpt vote(s) (${(pct * 100).toInt()}%)", style = MaterialTheme.typography.labelSmall)
+            Text("Spots: ${opt.highlightSpots.joinToString(", ")}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Dates: ${opt.proposedDates}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LinearProgressIndicator(progress = { animatedPct }, modifier = Modifier.fillMaxWidth().height(6.dp))
+            Text("$votesForOpt vote(s) (${(rawPct * 100).toInt()}%)", style = MaterialTheme.typography.labelSmall)
           }
         }
       }
@@ -210,11 +232,7 @@ private fun PollCard(
         Text("Your Response", style = MaterialTheme.typography.labelMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           VoteResponse.entries.forEach { vr ->
-            FilterChip(
-              selected = response == vr,
-              onClick = { response = vr },
-              label = { Text(vr.label) },
-            )
+            FilterChip(selected = response == vr, onClick = { response = vr }, label = { Text(vr.label) })
           }
         }
         OutlinedTextField(
@@ -223,34 +241,35 @@ private fun PollCard(
           label = { Text("Optional vote note") },
           modifier = Modifier.fillMaxWidth(),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          Button(onClick = { onVote(selectedOptionIds, response, voteNote) }) {
-            Text(if (existingVote == null) "Submit Vote" else "Update Vote")
-          }
+        Row(horizontalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
+          Button(
+            onClick = { onVote(selectedOptionIds, response, voteNote) },
+            shape = RoundedCornerShape(RiderRadii.pill),
+          ) { Text(if (existingVote == null) "Submit Vote" else "Update Vote") }
           if (currentUser?.role == UserRole.ADMIN && poll.options.isNotEmpty()) {
             val winnerId = poll.options.maxByOrNull { o -> poll.votes.count { o.id in it.selectedOptionIds } }?.id ?: poll.options.first().id
-            OutlinedButton(onClick = { onConvertToTour(winnerId) }) {
-              Text("Convert Winner to Tour")
-            }
+            OutlinedButton(
+              onClick = { onConvertToTour(winnerId) },
+              shape = RoundedCornerShape(RiderRadii.pill),
+            ) { Text("Convert Winner to Tour") }
           }
         }
       }
 
-      HorizontalDivider()
+      RiderDivider()
 
-      // Comments + Member Tagging
-      Text("Discussion & @Member Tags (${poll.comments.size})", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+      Text("Discussion & @Member Tags (${poll.comments.size})", style = MaterialTheme.typography.titleSmall)
       poll.comments.forEach { c ->
         Surface(
-          shape = RoundedCornerShape(10.dp),
-          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+          shape = RoundedCornerShape(RiderRadii.md),
+          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
           modifier = Modifier.fillMaxWidth(),
         ) {
-          Column(modifier = Modifier.padding(10.dp)) {
+          Column(modifier = Modifier.padding(RiderSpacing.sm), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-              Text(c.authorName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+              Text(c.authorName, style = MaterialTheme.typography.labelLarge)
               if (c.mentionedUserNames.isNotEmpty()) {
-                BadgeChip("Tagged: ${c.mentionedUserNames.joinToString(", ")}", RiderAmber.copy(alpha = 0.2f), RiderAmber)
+                BadgeChip("Tagged: ${c.mentionedUserNames.joinToString(", ")}", RiderAmber.copy(alpha = 0.16f), RiderAmber)
               }
             }
             Text(c.text, style = MaterialTheme.typography.bodySmall)
@@ -278,7 +297,7 @@ private fun PollCard(
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(RiderSpacing.xs),
       ) {
         OutlinedTextField(
           value = commentText,
@@ -286,7 +305,7 @@ private fun PollCard(
           placeholder = { Text("Comment or type @name to tag...") },
           modifier = Modifier.weight(1f),
         )
-        IconButton(
+        FilledIconButton(
           onClick = {
             if (commentText.isNotBlank()) {
               onAddComment(commentText, taggedUsers)
@@ -295,7 +314,7 @@ private fun PollCard(
             }
           },
         ) {
-          Icon(Icons.Default.Send, contentDescription = "Post comment", tint = RiderEmerald)
+          Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Post comment")
         }
       }
     }
@@ -311,6 +330,7 @@ private fun CreatePollDialog(
   var title by remember { mutableStateOf("") }
   var description by remember { mutableStateOf("") }
   var voteMode by remember { mutableStateOf(PollVoteMode.TOUR_CHOICE) }
+  var validationError by remember { mutableStateOf<String?>(null) }
 
   var opt1Title by remember { mutableStateOf("Coorg Coffee & Mist Ride") }
   var opt1Dest by remember { mutableStateOf("Coorg") }
@@ -322,24 +342,22 @@ private fun CreatePollDialog(
   var opt2Title by remember { mutableStateOf("Munnar Tea Valley Tour") }
   var opt2Dest by remember { mutableStateOf("Munnar") }
   var opt2Spots by remember { mutableStateOf("Top Station, Mattupetty Dam") }
-  var opt2Days by remember { mutableStateOf("4") }
-  var opt2Km by remember { mutableStateOf("560") }
-  var opt2Est by remember { mutableStateOf("9200") }
 
   AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text("Create Tour Voting Poll") },
     text = {
-      LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 420.dp)) {
+      LazyColumn(verticalArrangement = Arrangement.spacedBy(RiderSpacing.xs), modifier = Modifier.heightIn(max = 420.dp)) {
         item {
-          OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Poll Title") }, modifier = Modifier.fillMaxWidth())
+          validationError?.let { RiderInlineError(it) }
+          OutlinedTextField(value = title, onValueChange = { title = it; validationError = null }, label = { Text("Poll Title *") }, modifier = Modifier.fillMaxWidth())
           OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Poll Notes") }, modifier = Modifier.fillMaxWidth())
           Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             PollVoteMode.entries.forEach { m ->
               FilterChip(selected = voteMode == m, onClick = { voteMode = m }, label = { Text(m.name) })
             }
           }
-          Text("Option 1", fontWeight = FontWeight.Bold)
+          Text("Option 1", style = MaterialTheme.typography.titleSmall)
           OutlinedTextField(value = opt1Title, onValueChange = { opt1Title = it }, label = { Text("Tour Title") }, modifier = Modifier.fillMaxWidth())
           OutlinedTextField(value = opt1Dest, onValueChange = { opt1Dest = it }, label = { Text("Destination") }, modifier = Modifier.fillMaxWidth())
           OutlinedTextField(value = opt1Spots, onValueChange = { opt1Spots = it }, label = { Text("Highlight Spots") }, modifier = Modifier.fillMaxWidth())
@@ -348,7 +366,7 @@ private fun CreatePollDialog(
             OutlinedTextField(value = opt1Km, onValueChange = { opt1Km = it }, label = { Text("Km") }, modifier = Modifier.weight(1f))
             OutlinedTextField(value = opt1Est, onValueChange = { opt1Est = it }, label = { Text("₹ Est") }, modifier = Modifier.weight(1f))
           }
-          Text("Option 2 (optional)", fontWeight = FontWeight.Bold)
+          Text("Option 2 (optional)", style = MaterialTheme.typography.titleSmall)
           OutlinedTextField(value = opt2Title, onValueChange = { opt2Title = it }, label = { Text("Tour Title") }, modifier = Modifier.fillMaxWidth())
           OutlinedTextField(value = opt2Dest, onValueChange = { opt2Dest = it }, label = { Text("Destination") }, modifier = Modifier.fillMaxWidth())
           OutlinedTextField(value = opt2Spots, onValueChange = { opt2Spots = it }, label = { Text("Highlight Spots") }, modifier = Modifier.fillMaxWidth())
@@ -358,30 +376,36 @@ private fun CreatePollDialog(
     confirmButton = {
       Button(
         onClick = {
+          if (title.isBlank()) {
+            validationError = "Please enter a poll title."
+            return@Button
+          }
           val today = LocalDate.now()
           val opts = buildList {
             if (opt1Title.isNotBlank()) {
               add(PollTourOption(UUID.randomUUID().toString(), opt1Title, creator?.homeCity ?: "Pune", opt1Dest, opt1Spots.split(",").map { it.trim() }, opt1Days.toIntOrNull() ?: 3, opt1Km.toIntOrNull() ?: 400, opt1Est.toIntOrNull() ?: 7000, "${today.plusDays(15)} → ${today.plusDays(18)}"))
             }
             if (opt2Title.isNotBlank()) {
-              add(PollTourOption(UUID.randomUUID().toString(), opt2Title, creator?.homeCity ?: "Pune", opt2Dest, opt2Spots.split(",").map { it.trim() }, opt2Days.toIntOrNull() ?: 4, opt2Km.toIntOrNull() ?: 520, opt2Est.toIntOrNull() ?: 9000, "${today.plusDays(15)} → ${today.plusDays(19)}"))
+              add(PollTourOption(UUID.randomUUID().toString(), opt2Title, creator?.homeCity ?: "Pune", opt2Dest, opt2Spots.split(",").map { it.trim() }, 4, 520, 9000, "${today.plusDays(15)} → ${today.plusDays(19)}"))
             }
           }
-          if (opts.isNotEmpty()) {
-            onCreate(
-              TourPoll(
-                id = "poll_${UUID.randomUUID().toString().take(8)}",
-                title = title.ifBlank { "Club Ride Poll" },
-                description = description.ifBlank { "Vote your preferred destination and comment below." },
-                createdById = creator?.id ?: "u_admin",
-                createdByName = creator?.name ?: "Admin",
-                voteMode = voteMode,
-                deadlineIso = today.plusDays(7).toString(),
-                options = opts,
-                createdAtEpochMs = System.currentTimeMillis(),
-              )
-            )
+          if (opts.isEmpty()) {
+            validationError = "Add at least one candidate tour option."
+            return@Button
           }
+          onCreate(
+            TourPoll(
+              id = "poll_${UUID.randomUUID().toString().take(8)}",
+              title = title.trim(),
+              description = description.ifBlank { "Vote your preferred destination and comment below." },
+              createdById = creator?.id ?: "u_admin",
+              createdByName = creator?.name ?: "Admin",
+              voteMode = voteMode,
+              deadlineIso = today.plusDays(7).toString(),
+              options = opts,
+              createdAtEpochMs = System.currentTimeMillis(),
+            )
+          )
         },
       ) { Text("Publish Poll") }
     },
