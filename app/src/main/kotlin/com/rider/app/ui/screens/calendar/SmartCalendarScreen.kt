@@ -95,7 +95,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rider.app.core.domain.SmartCalendarEngine
-import com.rider.app.core.domain.TourPlanningEngine
 import com.rider.app.core.model.RegionalHoliday
 import com.rider.app.core.model.SmartWindow
 import com.rider.app.core.model.Tour
@@ -150,6 +149,7 @@ fun SmartCalendarScreen(
 
   val regions = remember {
     listOf(
+      "IN-WB" to "Kolkata (Default)",
       "IN-MH" to "Maharashtra",
       "IN-KA" to "Karnataka",
       "IN-DL" to "Delhi NCR",
@@ -159,10 +159,19 @@ fun SmartCalendarScreen(
     )
   }
 
-  var selectedRegion by remember { mutableStateOf("IN-MH") }
+  var selectedRegion by remember { mutableStateOf("IN-WB") }
   var schedule by remember { mutableStateOf(WorkSchedule.FIVE_DAY) }
-  var paidLeaveQuota by remember { mutableIntStateOf(12) }
-  var departureCity by remember(currentUser) { mutableStateOf(currentUser?.homeCity ?: "Pune") }
+  val departureCity = remember(selectedRegion) {
+    when (selectedRegion) {
+      "IN-WB", "IN-ALL" -> "Kolkata"
+      "IN-MH" -> "Pune"
+      "IN-KA" -> "Bengaluru"
+      "IN-DL" -> "Delhi"
+      "IN-GJ" -> "Mumbai"
+      "IN-RJ" -> "Jaipur"
+      else -> "Kolkata"
+    }
+  }
 
   val today = remember { LocalDate.now() }
   var activeYear by remember { mutableIntStateOf(today.year) }
@@ -175,7 +184,10 @@ fun SmartCalendarScreen(
   val selectedDestinations = remember { mutableStateMapOf<String, String>() }
 
   val regionName = remember(selectedRegion) {
-    regions.firstOrNull { it.first == selectedRegion }?.second ?: "Maharashtra"
+    when (selectedRegion) {
+      "IN-WB" -> "Kolkata"
+      else -> regions.firstOrNull { it.first == selectedRegion }?.second ?: "Kolkata"
+    }
   }
 
   val regionHolidays = remember(holidays, selectedRegion) {
@@ -202,12 +214,12 @@ fun SmartCalendarScreen(
     map
   }
 
-  val smartWindows = remember(holidays, selectedRegion, schedule, paidLeaveQuota, departureCity, activeYear) {
+  val smartWindows = remember(holidays, selectedRegion, schedule, departureCity, activeYear) {
     SmartCalendarEngine.findSmartWindows(
       holidays = holidays,
       regionCode = selectedRegion,
       schedule = schedule,
-      paidLeaveQuota = paidLeaveQuota,
+      paidLeaveQuota = 2,
       departureCity = departureCity,
       year = activeYear,
     )
@@ -340,7 +352,7 @@ fun SmartCalendarScreen(
             ) {
               Icon(Icons.Default.Place, null, tint = Color(0xFF7DD3FC), modifier = Modifier.size(14.dp))
               Text(
-                text = "$regionName • $departureCity • ${paidLeaveQuota}L",
+                text = "$regionName • ${schedule.label}",
                 color = Color.White,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -769,7 +781,7 @@ fun SmartCalendarScreen(
             }
           }
           Text(
-            text = "From $departureCity • ${schedule.label} • $paidLeaveQuota leaves left • " +
+            text = "From $departureCity • ${schedule.label} • " +
               if (showAllMonths) "Full $activeYear" else "${Month.of(selectedMonth).getDisplayName(TextStyle.FULL, Locale.ENGLISH)} $activeYear",
             fontSize = 11.5.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -788,14 +800,14 @@ fun SmartCalendarScreen(
             RiderEmptyState(
               icon = Icons.Default.CalendarMonth,
               title = "No windows in ${Month.of(selectedMonth).getDisplayName(TextStyle.FULL, Locale.ENGLISH)}",
-              subtitle = "Switch to All 12 Months or adjust paid leave quota / work schedule in Settings.",
+              subtitle = "Switch to All 12 Months or adjust your location or work schedule in Settings.",
               ctaLabel = "Show All 12 Months",
               onCtaClick = { showAllMonths = true },
             )
           }
         }
       } else {
-        items(filteredWindows, key = { "${it.id}_${departureCity}_${paidLeaveQuota}_${schedule.name}" }) { win ->
+        items(filteredWindows, key = { "${it.id}_${departureCity}_${schedule.name}" }) { win ->
           TourSuggestionWindowCard(
             window = win,
             departureCity = departureCity,
@@ -974,14 +986,10 @@ fun SmartCalendarScreen(
       regions = regions,
       initialRegion = selectedRegion,
       initialSchedule = schedule,
-      initialPaidLeaveQuota = paidLeaveQuota,
-      initialDepartureCity = departureCity,
       onDismiss = { showSettingsDialog = false },
-      onApply = { reg, sched, quota, city ->
+      onApply = { reg, sched ->
         selectedRegion = reg
         schedule = sched
-        paidLeaveQuota = quota
-        departureCity = city
         showSettingsDialog = false
         triggerAnalyzePulse()
       },
@@ -1544,15 +1552,11 @@ private fun CalendarSettingsDialog(
   regions: List<Pair<String, String>>,
   initialRegion: String,
   initialSchedule: WorkSchedule,
-  initialPaidLeaveQuota: Int,
-  initialDepartureCity: String,
   onDismiss: () -> Unit,
-  onApply: (regionCode: String, schedule: WorkSchedule, paidLeaveQuota: Int, departureCity: String) -> Unit,
+  onApply: (regionCode: String, schedule: WorkSchedule) -> Unit,
 ) {
   var regionCode by remember { mutableStateOf(initialRegion) }
   var workSchedule by remember { mutableStateOf(initialSchedule) }
-  var leaveQuota by remember { mutableIntStateOf(initialPaidLeaveQuota) }
-  var depCity by remember { mutableStateOf(initialDepartureCity) }
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -1576,7 +1580,7 @@ private fun CalendarSettingsDialog(
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          Text("Holiday Region", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+          Text("Location & Holiday Region", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
           FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1606,39 +1610,11 @@ private fun CalendarSettingsDialog(
             }
           }
         }
-
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Column {
-            Text("Paid Leave Quota", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-            Text("$leaveQuota day(s) available", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-          }
-          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilledTonalIconButton(onClick = { leaveQuota = (leaveQuota - 1).coerceAtLeast(0) }) { Text("-") }
-            FilledTonalIconButton(onClick = { leaveQuota = (leaveQuota + 1).coerceAtMost(40) }) { Text("+") }
-          }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          Text("Departure City", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-          LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(TourPlanningEngine.cityCatalog.take(10)) { city ->
-              FilterChip(
-                selected = depCity.equals(city.name, ignoreCase = true),
-                onClick = { depCity = city.name },
-                label = { Text(city.name, fontSize = 11.5.sp) },
-              )
-            }
-          }
-        }
       }
     },
     confirmButton = {
       Button(
-        onClick = { onApply(regionCode, workSchedule, leaveQuota, depCity) },
+        onClick = { onApply(regionCode, workSchedule) },
         colors = ButtonDefaults.buttonColors(containerColor = PrimaryIndigo),
       ) {
         Text("Apply & Scan")

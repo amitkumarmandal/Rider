@@ -71,6 +71,9 @@ object TourPlanningEngine {
     CityMeta("Rishikesh", "Uttarakhand", 30.0869, 78.2676, false, true, TourTheme.SPIRITUAL, "Ganga Rapids & Mountain Camps", listOf("Laxman Jhula", "Triveni Ghat", "Neer Garh Waterfall")),
     CityMeta("Varanasi", "Uttar Pradesh", 25.3176, 82.9739, true, true, TourTheme.SPIRITUAL, "Ancient Ghats & Heritage", listOf("Dashashwamedh Ghat", "Kashi Vishwanath", "Sarnath")),
     CityMeta("Darjeeling", "West Bengal", 27.0410, 88.2663, false, true, TourTheme.MOUNTAIN, "Kanchenjunga Dawn & Tea Hills", listOf("Tiger Hill", "Batasia Loop", "Happy Valley")),
+    CityMeta("Kolkata", "West Bengal", 22.5726, 88.3639, true, true, TourTheme.CITY, "City of Joy & Eastern Hub", listOf("Victoria Memorial", "Howrah Bridge", "Prinsep Ghat")),
+    CityMeta("Digha", "West Bengal", 21.6266, 87.5074, false, true, TourTheme.BEACH, "Bay of Bengal Coastal Highway", listOf("New Digha Beach", "Mandarmani Coast", "Shankarpur")),
+    CityMeta("Shantiniketan", "West Bengal", 23.6776, 87.6853, false, true, TourTheme.HISTORIC, "Tagore's Heritage & Baul Folk", listOf("Visva-Bharati", "Sonajhuri Haat", "Kopai River")),
     CityMeta("Delhi", "Delhi", 28.6139, 77.2090, true, true, TourTheme.CITY, "Northern Gateway", listOf("India Gate", "Qutub Minar")),
   )
 

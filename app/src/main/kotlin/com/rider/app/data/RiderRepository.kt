@@ -111,12 +111,16 @@ class RiderRepository(
   }
 
   private suspend fun seedIfEmpty() {
-    if (dao.countUsers() > 0) return
     val year = LocalDate.now().year
-    val userEntities = SeedData.users.map { UserEntity(it.id, json.encodeToString(it)) }
     val holidayEntities = (SeedData.holidaysForYear(year) + SeedData.holidaysForYear(year + 1)).map {
       HolidayEntity(it.id, it.regionCode, it.dateIso, json.encodeToString(it))
     }
+    if (dao.countUsers() > 0) {
+      // Ensure newly added regional holidays (e.g. Kolkata / West Bengal) are present on upgrades
+      dao.upsertHolidays(holidayEntities.filter { it.regionCode == "IN-WB" })
+      return
+    }
+    val userEntities = SeedData.users.map { UserEntity(it.id, json.encodeToString(it)) }
     val initialTours = SeedData.initialTours()
     val tourEntities = initialTours.map { it.toEntity() }
     val pollEntities = SeedData.initialPolls().map { PollEntity(it.id, it.createdAtEpochMs, json.encodeToString(it)) }
