@@ -447,6 +447,7 @@ private fun LeftPanelShell(
           SideNavDestination.CALENDAR -> SmartCalendarScreen(
             repository = repository,
             onPlanTourFromWindow = { o, d, s, e -> onOpenWizard(o, d, s, e) },
+            onOpenTourDetails = onOpenTourDetails,
           )
           SideNavDestination.VOTING, SideNavDestination.ADMIN_CREATE_POLL -> {
             LaunchedEffect(openCreatePollOnVoting) {

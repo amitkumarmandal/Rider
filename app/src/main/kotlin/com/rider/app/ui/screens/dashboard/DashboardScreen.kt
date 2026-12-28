@@ -35,6 +35,7 @@ import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 @Composable
 fun DashboardScreen(
@@ -210,7 +211,7 @@ fun DashboardScreen(
             ) {
               SummaryMetricChip("Past 3M", "${last3MonthsTours.size}", Icons.Default.History, Modifier.weight(1f))
               SummaryMetricChip("Next 6M", "${upcoming6MonthsTours.size}", Icons.Default.Upcoming, Modifier.weight(1f))
-              SummaryMetricChip("Distance", "${totalKm}km", Icons.Default.Route, Modifier.weight(1f))
+              SummaryMetricChip("Distance", "%,d km".format(Locale.ENGLISH, totalKm), Icons.Default.Route, Modifier.weight(1f))
               SummaryMetricChip("Avg/Pax", formatInr(avgPerPerson), Icons.Default.Payments, Modifier.weight(1f))
             }
           }

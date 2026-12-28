@@ -174,6 +174,7 @@ private fun PollCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
+        Spacer(Modifier.width(10.dp))
         BadgeChip(
           label = if (poll.isClosed) "CLOSED" else "${poll.votes.size} VOTES",
           containerColor = if (poll.isClosed) Color.Gray.copy(alpha = 0.2f) else MaterialTheme.colorScheme.primaryContainer,
@@ -232,7 +233,15 @@ private fun PollCard(
         Text("Your Response", style = MaterialTheme.typography.labelMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           VoteResponse.entries.forEach { vr ->
-            FilterChip(selected = response == vr, onClick = { response = vr }, label = { Text(vr.label) })
+            val isSelected = response == vr
+            FilterChip(
+              selected = isSelected,
+              onClick = { response = vr },
+              leadingIcon = if (isSelected) {
+                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+              } else null,
+              label = { Text(vr.label, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium) },
+            )
           }
         }
         OutlinedTextField(
