@@ -94,7 +94,6 @@ fun TourDetailsScreen(
   var workbenchTabIdx by remember { mutableIntStateOf(0) }
   var showShareModal by remember { mutableStateOf(false) }
   var showHubModal by remember { mutableStateOf(false) }
-  var showLedgerModal by remember { mutableStateOf(false) }
   var showDeleteConfirm by remember { mutableStateOf(false) }
 
   val workbenchTabs = listOf(
@@ -180,7 +179,6 @@ fun TourDetailsScreen(
           onOpenHub = { showHubModal = true },
           onOpenLiveRide = { onOpenLiveRide(tour.id) },
           onOpenMap = { onOpenMap(tour.id) },
-          onOpenLedger = { showLedgerModal = true },
           onOpenDelete = { showDeleteConfirm = true },
         )
       } else {
@@ -217,39 +215,6 @@ fun TourDetailsScreen(
       onDismiss = { showHubModal = false },
     )
   }
-  if (showLedgerModal) {
-    val currentUser by repository.currentUser.collectAsState()
-    val activeGroup by repository.activeGroup.collectAsState()
-    val isGroupAdmin = GroupPermissions.canManageGroupContent(currentUser, activeGroup) || currentUser?.role == UserRole.ADMIN
-    TourLedgerSheet(
-      tour = currentTour,
-      isReadOnly = isReadOnly,
-      viewerId = currentUser?.id,
-      isGroupAdmin = isGroupAdmin,
-      onSetParticipantDue = { memberId, memberName, amountDueInr, isWaived ->
-        scope.launch { repository.setParticipantDue(currentTour.id, memberId, memberName, amountDueInr, isWaived) }
-      },
-      onRecordManualPayment = { memberId, memberName, amountInr, dateIso, method, notes ->
-        scope.launch { repository.recordManualPayment(currentTour.id, memberId, memberName, amountInr, dateIso, method, notes) }
-      },
-      onVoidManualPayment = { paymentId, reason ->
-        scope.launch { repository.voidManualPayment(currentTour.id, paymentId, reason) }
-      },
-      onAddTransaction = { tx ->
-        scope.launch {
-          if (tx.syncToPersonalExpense) repository.syncPersonalExpenseFromLedger(currentTour.id, tx)
-          repository.updateTour(currentTour.id) { it.copy(ledger = listOf(tx) + it.ledger) }
-        }
-      },
-      onDeleteTransaction = { txId ->
-        scope.launch {
-          repository.removePersonalExpenseForTx(txId)
-          repository.updateTour(currentTour.id) { it.copy(ledger = it.ledger.filterNot { tx -> tx.id == txId }) }
-        }
-      },
-      onDismiss = { showLedgerModal = false },
-    )
-  }
   if (showDeleteConfirm) {
     AlertDialog(
       onDismissRequest = { showDeleteConfirm = false },
@@ -281,7 +246,6 @@ private fun HeroOverviewPage(
   onOpenHub: () -> Unit,
   onOpenLiveRide: () -> Unit,
   onOpenMap: () -> Unit,
-  onOpenLedger: () -> Unit,
   onOpenDelete: () -> Unit,
 ) {
   val (days, nights) = TourPlanningEngine.computeDaysNights(tour.startDateIso, tour.endDateIso)
@@ -421,7 +385,6 @@ private fun HeroOverviewPage(
           FluidBlobButton(Icons.Default.Share, "Share", FluidBlobTheme.WHATSAPP_GREEN, 42.dp, onOpenShare)
           FluidBlobButton(Icons.Default.Edit, "Workbench", FluidBlobTheme.BLUE_OCEAN, 42.dp) { onJumpWorkbench(0) }
           FluidBlobButton(Icons.Default.Navigation, "Live Ride", FluidBlobTheme.NAV_INDIGO, 42.dp, onOpenLiveRide)
-          FluidBlobButton(Icons.Default.AccountBalanceWallet, "Ledger", FluidBlobTheme.SUNSET_EXPENSE, 42.dp, onOpenLedger)
           FluidBlobButton(Icons.Default.Delete, "Delete", FluidBlobTheme.CRIMSON_RED, 42.dp, onOpenDelete)
         }
       }
