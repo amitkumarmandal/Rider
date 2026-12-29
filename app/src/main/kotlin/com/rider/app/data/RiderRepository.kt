@@ -850,6 +850,8 @@ class RiderRepository(
         defaultLocation = "Kolkata",
         assignedAdminId = "u_admin",
         assignedAdminName = "Amit Deshmukh",
+        adminIds = listOf("u_admin", "u_leader"),
+        adminNames = listOf("Amit Deshmukh", "Rohan Kulkarni"),
         status = ProvisioningStatus.ACTIVE,
         namedDatabaseId = "rider-kolkata-wb",
         firebaseRegion = "asia-south1",
@@ -864,6 +866,8 @@ class RiderRepository(
         defaultLocation = "Pune",
         assignedAdminId = "u_leader",
         assignedAdminName = "Rohan Kulkarni",
+        adminIds = listOf("u_leader"),
+        adminNames = listOf("Rohan Kulkarni"),
         status = ProvisioningStatus.PENDING,
         namedDatabaseId = "rider-deccan-mh",
         firebaseRegion = "asia-south1",
@@ -883,35 +887,42 @@ class RiderRepository(
     name: String,
     description: String,
     defaultLocation: String,
-    assignedAdmin: RiderUser,
+    assignedAdmins: List<RiderUser>,
   ): Result<RiderGroup> {
     val actor = currentUser.value
     if (!GroupPermissions.canCreateOrDisableGroup(actor)) {
       return Result.failure(IllegalStateException("Only Super Admin can create rider groups."))
     }
+    if (assignedAdmins.isEmpty()) {
+      return Result.failure(IllegalArgumentException("Select at least one Group Admin."))
+    }
     val slug = name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(24).ifBlank { "group" }
+    val primaryAdmin = assignedAdmins.first()
     val newGroup = RiderGroup(
       id = "grp_${UUID.randomUUID().toString().take(8)}",
       name = name.trim(),
       description = description.trim().ifBlank { "Community riding group" },
       defaultLocation = defaultLocation.trim().ifBlank { "Kolkata" },
-      assignedAdminId = assignedAdmin.id,
-      assignedAdminName = assignedAdmin.name,
+      assignedAdminId = primaryAdmin.id,
+      assignedAdminName = primaryAdmin.name,
+      adminIds = assignedAdmins.map { it.id }.distinct(),
+      adminNames = assignedAdmins.map { it.name }.distinct(),
       status = ProvisioningStatus.PENDING,
       namedDatabaseId = "rider-$slug",
       firebaseRegion = "asia-south1",
-      memberIds = listOf(assignedAdmin.id),
+      memberIds = assignedAdmins.map { it.id }.distinct(),
       createdAtEpochMs = System.currentTimeMillis(),
       provisioningMessage = "Created by Super Admin; awaiting Group Admin provisioning",
     )
     val updated = groups.value + newGroup
     saveGroups(updated)
+    ensureGroupDbSeeded(newGroup.id)
     appendProvisioningAudit(
       groupId = newGroup.id,
       action = "GROUP_CREATED",
       actorName = actor?.name ?: "Super Admin",
       status = ProvisioningStatus.PENDING,
-      detail = "Assigned Group Admin: ${assignedAdmin.name} • Named DB: ${newGroup.namedDatabaseId}",
+      detail = "Assigned ${assignedAdmins.size} Group Admin(s): ${newGroup.allAdminNames().joinToString(", ")} • Named DB: ${newGroup.namedDatabaseId}",
     )
     return Result.success(newGroup)
   }
@@ -939,27 +950,35 @@ class RiderRepository(
     return Result.success(Unit)
   }
 
-  suspend fun assignGroupAdmin(groupId: String, newAdmin: RiderUser): Result<Unit> {
+  suspend fun updateGroupAdmins(groupId: String, admins: List<RiderUser>): Result<Unit> {
     val actor = currentUser.value
     if (!GroupPermissions.canAssignGroupAdmin(actor)) {
-      return Result.failure(IllegalStateException("Only Super Admin can assign Group Admins."))
+      return Result.failure(IllegalStateException("Only Super Admin can manage Group Admins."))
     }
+    if (admins.isEmpty()) {
+      return Result.failure(IllegalArgumentException("A group must have at least one Group Admin."))
+    }
+    val primary = admins.first()
+    val adminIds = admins.map { it.id }.distinct()
+    val adminNames = admins.map { it.name }.distinct()
     val updated = groups.value.map {
       if (it.id == groupId) {
         it.copy(
-          assignedAdminId = newAdmin.id,
-          assignedAdminName = newAdmin.name,
-          memberIds = (it.memberIds + newAdmin.id).distinct(),
+          assignedAdminId = primary.id,
+          assignedAdminName = primary.name,
+          adminIds = adminIds,
+          adminNames = adminNames,
+          memberIds = (it.memberIds + adminIds).distinct(),
         )
       } else it
     }
     saveGroups(updated)
     appendProvisioningAudit(
       groupId = groupId,
-      action = "ADMIN_ASSIGNED",
+      action = "ADMINS_UPDATED",
       actorName = actor?.name ?: "Super Admin",
       status = groups.value.firstOrNull { it.id == groupId }?.status ?: ProvisioningStatus.PENDING,
-      detail = "Assigned ${newAdmin.name} as Group Admin",
+      detail = "Group Admins (${adminNames.size}): ${adminNames.joinToString(", ")}",
     )
     return Result.success(Unit)
   }

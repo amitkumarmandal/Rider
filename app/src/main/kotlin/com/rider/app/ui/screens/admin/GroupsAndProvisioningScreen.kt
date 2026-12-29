@@ -182,7 +182,7 @@ fun SuperAdminGroupsScreen(
 
           Text(group.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
           Text(
-            "Group Admin: ${group.assignedAdminName} • Members: ${group.memberIds.size}",
+            "Group Admins (${group.allAdminNames().size}): ${group.allAdminNames().joinToString(", ")} • Members: ${group.memberIds.size}",
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
           )
@@ -205,7 +205,7 @@ fun SuperAdminGroupsScreen(
               ) {
                 Icon(Icons.Default.AdminPanelSettings, null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Assign Admin")
+                Text("Manage Admins")
               }
               OutlinedButton(
                 onClick = {
@@ -231,7 +231,7 @@ fun SuperAdminGroupsScreen(
     var gDesc by remember { mutableStateOf("") }
     var gLoc by remember { mutableStateOf("Kolkata") }
     val eligibleAdmins = users.filter { it.status == RegistrationStatus.APPROVED }
-    var selectedAdmin by remember(eligibleAdmins) { mutableStateOf(eligibleAdmins.firstOrNull()) }
+    var selectedAdmins by remember(eligibleAdmins) { mutableStateOf(listOfNotNull(eligibleAdmins.firstOrNull())) }
 
     AlertDialog(
       onDismissRequest = { showCreateDialog = false },
@@ -241,11 +241,18 @@ fun SuperAdminGroupsScreen(
           OutlinedTextField(value = gName, onValueChange = { gName = it }, label = { Text("Group Name *") }, modifier = Modifier.fillMaxWidth())
           OutlinedTextField(value = gDesc, onValueChange = { gDesc = it }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
           OutlinedTextField(value = gLoc, onValueChange = { gLoc = it }, label = { Text("Default Location") }, modifier = Modifier.fillMaxWidth())
-          Text("Assign Group Admin:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-          eligibleAdmins.take(4).forEach { u ->
+          Text("Assign Group Admins (${selectedAdmins.size} selected):", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+          eligibleAdmins.take(5).forEach { u ->
+            val isChosen = selectedAdmins.any { it.id == u.id }
             FilterChip(
-              selected = selectedAdmin?.id == u.id,
-              onClick = { selectedAdmin = u },
+              selected = isChosen,
+              onClick = {
+                selectedAdmins = if (isChosen && selectedAdmins.size > 1) {
+                  selectedAdmins.filterNot { it.id == u.id }
+                } else {
+                  (selectedAdmins + u).distinctBy { it.id }
+                }
+              },
               label = { Text("${u.name} (${u.homeCity})") },
             )
           }
@@ -254,12 +261,11 @@ fun SuperAdminGroupsScreen(
       confirmButton = {
         Button(
           onClick = {
-            val admin = selectedAdmin
-            if (gName.isNotBlank() && admin != null) {
+            if (gName.isNotBlank() && selectedAdmins.isNotEmpty()) {
               scope.launch {
-                val res = repository.createGroup(gName, gDesc, gLoc, admin)
+                val res = repository.createGroup(gName, gDesc, gLoc, selectedAdmins)
                 res.onSuccess {
-                  banner = "Created '${it.name}' (${it.namedDatabaseId}). Group Admin can now initiate DB setup."
+                  banner = "Created '${it.name}' (${it.namedDatabaseId}) with ${it.allAdminNames().size} admin(s)."
                   showCreateDialog = false
                 }.onFailure { errorMsg = it.message }
               }
@@ -273,16 +279,27 @@ fun SuperAdminGroupsScreen(
 
   assignTargetGroup?.let { group ->
     val candidates = users.filter { it.status == RegistrationStatus.APPROVED }
-    var chosen by remember(group.id) { mutableStateOf(candidates.firstOrNull { it.id == group.assignedAdminId } ?: candidates.firstOrNull()) }
+    var chosenAdmins by remember(group.id) {
+      val existing = candidates.filter { it.id in group.allAdminIds() }
+      mutableStateOf(existing.ifEmpty { listOfNotNull(candidates.firstOrNull()) })
+    }
     AlertDialog(
       onDismissRequest = { assignTargetGroup = null },
-      title = { Text("Assign Admin • ${group.name}") },
+      title = { Text("Manage Group Admins • ${group.name}") },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text("Select 1 or more Group Admins:", style = MaterialTheme.typography.bodySmall)
           candidates.forEach { u: RiderUser ->
+            val isChosen = chosenAdmins.any { it.id == u.id }
             FilterChip(
-              selected = chosen?.id == u.id,
-              onClick = { chosen = u },
+              selected = isChosen,
+              onClick = {
+                chosenAdmins = if (isChosen && chosenAdmins.size > 1) {
+                  chosenAdmins.filterNot { it.id == u.id }
+                } else {
+                  (chosenAdmins + u).distinctBy { it.id }
+                }
+              },
               label = { Text("${u.name} (${u.role.name})") },
             )
           }
@@ -291,16 +308,14 @@ fun SuperAdminGroupsScreen(
       confirmButton = {
         Button(
           onClick = {
-            chosen?.let { adm ->
-              scope.launch {
-                repository.assignGroupAdmin(group.id, adm)
-                  .onSuccess { banner = "Assigned ${adm.name} to ${group.name}" }
-                  .onFailure { errorMsg = it.message }
-                assignTargetGroup = null
-              }
+            scope.launch {
+              repository.updateGroupAdmins(group.id, chosenAdmins)
+                .onSuccess { banner = "Updated ${chosenAdmins.size} Group Admin(s) for ${group.name}" }
+                .onFailure { errorMsg = it.message }
+              assignTargetGroup = null
             }
           },
-        ) { Text("Assign") }
+        ) { Text("Save Admins") }
       },
       dismissButton = { TextButton(onClick = { assignTargetGroup = null }) { Text("Cancel") } },
     )
@@ -458,7 +473,7 @@ fun GroupFirebaseConfigScreen(
             modifier = Modifier.fillMaxWidth(),
           ) {
             Text(
-              if (!canProvision) "Assigned Group Admin (${group.assignedAdminName}) Required"
+              if (!canProvision) "Assigned Group Admin (${group.allAdminNames().joinToString(", ")}) Required"
               else if (group.status == ProvisioningStatus.ACTIVE) "Re-verify / Retry Provisioning"
               else "Initiate Group DB Provisioning",
             )

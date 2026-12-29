@@ -149,21 +149,26 @@ class RiderEnginesTest {
       description = "East Hub",
       assignedAdminId = "u2",
       assignedAdminName = "GAdmin",
+      adminIds = listOf("u2", "u4"),
+      adminNames = listOf("GAdmin", "CoAdmin"),
       namedDatabaseId = "rider-kolkata",
-      memberIds = listOf("u2", "u3"),
+      memberIds = listOf("u2", "u3", "u4"),
     )
+    val coAdmin = RiderUser("u4", "CoAdmin", "c@r.in", "4", role = UserRole.LEADER, isSuperAdmin = false)
 
     assertTrue(GroupPermissions.canCreateOrDisableGroup(superAdmin))
     assertFalse(GroupPermissions.canCreateOrDisableGroup(groupAdmin))
     assertFalse(GroupPermissions.canCreateOrDisableGroup(member))
 
-    // Super Admin cannot initiate DB setup for a group assigned to another Group Admin
+    // Super Admin cannot initiate DB setup for a group assigned to other Group Admins; both Group Admins can
     assertFalse(GroupPermissions.canInitiateDatabaseSetup(superAdmin, group))
     assertTrue(GroupPermissions.canInitiateDatabaseSetup(groupAdmin, group))
+    assertTrue(GroupPermissions.canInitiateDatabaseSetup(coAdmin, group))
     assertFalse(GroupPermissions.canInitiateDatabaseSetup(member, group))
 
     assertEquals(GroupRole.SUPER_ADMIN, GroupPermissions.effectiveRole(superAdmin, group))
     assertEquals(GroupRole.GROUP_ADMIN, GroupPermissions.effectiveRole(groupAdmin, group))
+    assertEquals(GroupRole.GROUP_ADMIN, GroupPermissions.effectiveRole(coAdmin, group))
     assertEquals(GroupRole.MEMBER, GroupPermissions.effectiveRole(member, group))
   }
 
