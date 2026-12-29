@@ -430,9 +430,15 @@ fun AdminScreen(
                   horizontalArrangement = Arrangement.SpaceBetween,
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
-                  Column {
-                    Text("Local SQLite Database (Room v2)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("rider_app.db • Offline-First + Firebase Outbox", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                  Column(modifier = Modifier.weight(1f)) {
+                    val activeGroup by repository.activeGroup.collectAsState()
+                    Text("Multi-Database Local Room + Firebase", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Main DB: rider_app_main.db (Users & Groups)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                      "Group DB: rider_group_${activeGroup?.id ?: "default"}.db → ${activeGroup?.namedDatabaseId ?: "unmapped"}",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = RiderEmerald,
+                    )
                   }
                   BadgeChip(
                     label = if (repository.firebaseSyncPort.isFirebaseConnected) "FIREBASE LIVE" else "LOCAL MODE",

@@ -318,6 +318,9 @@ fun GroupFirebaseConfigScreen(
   val scope = rememberCoroutineScope()
 
   val group = activeGroup
+  var projectId by remember(group?.id) { mutableStateOf(group?.firebaseProjectId ?: "rider-club-app") }
+  var namedDbId by remember(group?.id) { mutableStateOf(group?.namedDatabaseId ?: "") }
+  var realtimeUrl by remember(group?.id) { mutableStateOf(group?.realtimeDbUrl ?: "") }
   var selectedRegion by remember(group?.id) { mutableStateOf(group?.firebaseRegion ?: "asia-south1") }
   var statusMsg by remember { mutableStateOf<String?>(null) }
   var errMsg by remember { mutableStateOf<String?>(null) }
@@ -368,7 +371,11 @@ fun GroupFirebaseConfigScreen(
               )
               Column {
                 Text(group.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("Named Firestore DB: ${group.namedDatabaseId}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                  "Main DB: rider_app_main.db • Group DB: rider_group_${group.id}.db",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
               }
             }
             BadgeChip(group.status.label, bg, fg)
@@ -376,6 +383,30 @@ fun GroupFirebaseConfigScreen(
 
           Text(group.provisioningMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
           RiderDivider()
+
+          Text("Group Firebase Database Settings", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+          OutlinedTextField(
+            value = projectId,
+            onValueChange = { projectId = it },
+            label = { Text("Firebase Project ID") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+          )
+          OutlinedTextField(
+            value = namedDbId,
+            onValueChange = { namedDbId = it },
+            label = { Text("Group Named Firestore Database ID") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+          )
+          OutlinedTextField(
+            value = realtimeUrl,
+            onValueChange = { realtimeUrl = it },
+            label = { Text("Realtime DB URL (Optional Live Ride)") },
+            placeholder = { Text("https://${namedDbId.ifBlank { "rider-group" }}.firebaseio.com") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+          )
 
           Text("Target Firebase Region", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
           FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -406,9 +437,15 @@ fun GroupFirebaseConfigScreen(
           Button(
             onClick = {
               scope.launch {
-                val res = repository.initiateGroupDatabaseProvisioning(group.id, selectedRegion)
+                val res = repository.initiateGroupDatabaseProvisioning(
+                  groupId = group.id,
+                  region = selectedRegion,
+                  firebaseProjectId = projectId,
+                  namedDatabaseId = namedDbId,
+                  realtimeDbUrl = realtimeUrl,
+                )
                 res.onSuccess {
-                  statusMsg = "Provisioning staged for '${it.namedDatabaseId}' (${it.firebaseRegion})."
+                  statusMsg = "Saved & staged '${it.namedDatabaseId}' (${it.firebaseRegion}) for ${it.name}."
                   errMsg = null
                 }.onFailure {
                   errMsg = it.message

@@ -8,6 +8,7 @@ import com.rider.app.core.platform.MediaStorageFactory
 import com.rider.app.core.security.CryptoStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -17,20 +18,29 @@ import java.io.File
 import java.time.LocalDate
 import java.util.UUID
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class RiderRepository(
   private val context: Context,
   val firebaseSyncPort: FirebaseSyncPort = LocalOnlyFirebaseSyncPort(),
 ) {
   private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-  private val dao = RiderDatabase.getInstance(context).riderDao()
+  private val mainDb = AppMainDatabase.getInstance(context)
+  private val mainDao = mainDb.mainDao()
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
   private val _currentUserId = MutableStateFlow("u_admin")
   private val _activeGroupId = MutableStateFlow("grp_kolkata")
   val activeGroupId: StateFlow<String> = _activeGroupId.asStateFlow()
 
+  private fun groupDao(groupId: String = _activeGroupId.value): RiderDao =
+    GroupDatabaseManager.getDatabase(context, groupId).riderDao()
+
+  private val dao: RiderDao
+    get() = groupDao(_activeGroupId.value)
+
+  // --- MAIN APP DATABASE FLOWS (Users, Login, Rider Groups, Provisioning Audit) ---
   val users: StateFlow<List<RiderUser>> =
-    dao.observeUsers()
+    mainDao.observeUsers()
       .map { rows -> rows.mapNotNull { runCatching { json.decodeFromString<RiderUser>(it.payloadJson) }.getOrNull() } }
       .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
@@ -39,70 +49,8 @@ class RiderRepository(
       list.firstOrNull { it.id == id } ?: list.firstOrNull()
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
-  val tours: StateFlow<List<Tour>> =
-    dao.observeActiveTours()
-      .map { rows -> rows.mapNotNull { runCatching { json.decodeFromString<Tour>(it.payloadJson) }.getOrNull() } }
-      .stateIn(scope, SharingStarted.Eagerly, emptyList())
-
-  val polls: StateFlow<List<TourPoll>> =
-    dao.observePolls()
-      .map { rows -> rows.mapNotNull { runCatching { json.decodeFromString<TourPoll>(it.payloadJson) }.getOrNull() } }
-      .stateIn(scope, SharingStarted.Eagerly, emptyList())
-
-  val holidays: StateFlow<List<RegionalHoliday>> =
-    dao.observeHolidays()
-      .map { rows -> rows.mapNotNull { runCatching { json.decodeFromString<RegionalHoliday>(it.payloadJson) }.getOrNull() } }
-      .stateIn(scope, SharingStarted.Eagerly, emptyList())
-
-  val mediaFolders: StateFlow<List<MediaFolder>> =
-    dao.observeMediaFolders()
-      .map { rows -> rows.mapNotNull { runCatching { json.decodeFromString<MediaFolder>(it.payloadJson) }.getOrNull() } }
-      .stateIn(scope, SharingStarted.Eagerly, emptyList())
-
-  val mediaItems: StateFlow<List<MediaItem>> =
-    dao.observeMediaItems()
-      .map { rows -> rows.mapNotNull { runCatching { json.decodeFromString<MediaItem>(it.payloadJson) }.getOrNull() } }
-      .stateIn(scope, SharingStarted.Eagerly, emptyList())
-
-  val storageConfig: StateFlow<MediaStorageConfig> =
-    dao.observeStorageConfig()
-      .map { entity ->
-        entity?.let { runCatching { json.decodeFromString<MediaStorageConfig>(it.payloadJson) }.getOrNull() }
-          ?: MediaStorageConfig()
-      }
-      .stateIn(scope, SharingStarted.Eagerly, MediaStorageConfig())
-
-  val personalExpenses: StateFlow<List<PersonalExpenseEntity>> =
-    dao.observePersonalExpenses()
-      .stateIn(scope, SharingStarted.Eagerly, emptyList())
-
-  val syncOutbox: StateFlow<List<SyncOutboxEntity>> =
-    dao.observeSyncOutbox()
-      .stateIn(scope, SharingStarted.Eagerly, emptyList())
-
-  val appSettings: StateFlow<AppSettingsConfig> =
-    dao.observeConfigBlob("app_settings")
-      .map { entity ->
-        entity?.let { runCatching { json.decodeFromString<AppSettingsConfig>(it.payloadJson) }.getOrNull() }
-          ?: AppSettingsConfig()
-      }
-      .stateIn(scope, SharingStarted.Eagerly, AppSettingsConfig())
-
-  val chatModeration: StateFlow<ChatModerationConfig> =
-    dao.observeConfigBlob("chat_moderation")
-      .map { entity ->
-        entity?.let { runCatching { json.decodeFromString<ChatModerationConfig>(it.payloadJson) }.getOrNull() }
-          ?: ChatModerationConfig()
-      }
-      .stateIn(scope, SharingStarted.Eagerly, ChatModerationConfig())
-
-  val chatMessages: StateFlow<List<ChatMessage>> =
-    dao.observeChatMessages()
-      .map { rows -> rows.mapNotNull { runCatching { json.decodeFromString<ChatMessage>(it.payloadJson) }.getOrNull() } }
-      .stateIn(scope, SharingStarted.Eagerly, emptyList())
-
   val groups: StateFlow<List<RiderGroup>> =
-    dao.observeConfigBlob("rider_groups_list")
+    mainDao.observeBlob("rider_groups_list")
       .map { entity ->
         entity?.let { runCatching { json.decodeFromString<List<RiderGroup>>(it.payloadJson) }.getOrNull() }
           ?: defaultGroups()
@@ -115,11 +63,84 @@ class RiderRepository(
     }.stateIn(scope, SharingStarted.Eagerly, defaultGroups().first())
 
   val provisioningAudit: StateFlow<List<ProvisioningAuditEntry>> =
-    dao.observeConfigBlob("provisioning_audit")
+    mainDao.observeBlob("provisioning_audit")
       .map { entity ->
         entity?.let { runCatching { json.decodeFromString<List<ProvisioningAuditEntry>>(it.payloadJson) }.getOrNull() }
           ?: emptyList()
       }
+      .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+  // --- PER-GROUP SEPARATE DATABASE FLOWS (Auto-rebound on activeGroupId switch) ---
+  val tours: StateFlow<List<Tour>> =
+    _activeGroupId
+      .flatMapLatest { gid -> groupDao(gid).observeActiveTours() }
+      .map { rows -> rows.mapNotNull { runCatching { json.decodeFromString<Tour>(it.payloadJson) }.getOrNull() } }
+      .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+  val polls: StateFlow<List<TourPoll>> =
+    _activeGroupId
+      .flatMapLatest { gid -> groupDao(gid).observePolls() }
+      .map { rows -> rows.mapNotNull { runCatching { json.decodeFromString<TourPoll>(it.payloadJson) }.getOrNull() } }
+      .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+  val holidays: StateFlow<List<RegionalHoliday>> =
+    _activeGroupId
+      .flatMapLatest { gid -> groupDao(gid).observeHolidays() }
+      .map { rows -> rows.mapNotNull { runCatching { json.decodeFromString<RegionalHoliday>(it.payloadJson) }.getOrNull() } }
+      .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+  val mediaFolders: StateFlow<List<MediaFolder>> =
+    _activeGroupId
+      .flatMapLatest { gid -> groupDao(gid).observeMediaFolders() }
+      .map { rows -> rows.mapNotNull { runCatching { json.decodeFromString<MediaFolder>(it.payloadJson) }.getOrNull() } }
+      .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+  val mediaItems: StateFlow<List<MediaItem>> =
+    _activeGroupId
+      .flatMapLatest { gid -> groupDao(gid).observeMediaItems() }
+      .map { rows -> rows.mapNotNull { runCatching { json.decodeFromString<MediaItem>(it.payloadJson) }.getOrNull() } }
+      .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+  val storageConfig: StateFlow<MediaStorageConfig> =
+    _activeGroupId
+      .flatMapLatest { gid -> groupDao(gid).observeStorageConfig() }
+      .map { entity ->
+        entity?.let { runCatching { json.decodeFromString<MediaStorageConfig>(it.payloadJson) }.getOrNull() }
+          ?: MediaStorageConfig()
+      }
+      .stateIn(scope, SharingStarted.Eagerly, MediaStorageConfig())
+
+  val personalExpenses: StateFlow<List<PersonalExpenseEntity>> =
+    _activeGroupId
+      .flatMapLatest { gid -> groupDao(gid).observePersonalExpenses() }
+      .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+  val syncOutbox: StateFlow<List<SyncOutboxEntity>> =
+    _activeGroupId
+      .flatMapLatest { gid -> groupDao(gid).observeSyncOutbox() }
+      .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+  val appSettings: StateFlow<AppSettingsConfig> =
+    mainDao.observeBlob("app_settings")
+      .map { entity ->
+        entity?.let { runCatching { json.decodeFromString<AppSettingsConfig>(it.payloadJson) }.getOrNull() }
+          ?: AppSettingsConfig()
+      }
+      .stateIn(scope, SharingStarted.Eagerly, AppSettingsConfig())
+
+  val chatModeration: StateFlow<ChatModerationConfig> =
+    _activeGroupId
+      .flatMapLatest { gid -> groupDao(gid).observeConfigBlob("chat_moderation") }
+      .map { entity ->
+        entity?.let { runCatching { json.decodeFromString<ChatModerationConfig>(it.payloadJson) }.getOrNull() }
+          ?: ChatModerationConfig()
+      }
+      .stateIn(scope, SharingStarted.Eagerly, ChatModerationConfig())
+
+  val chatMessages: StateFlow<List<ChatMessage>> =
+    _activeGroupId
+      .flatMapLatest { gid -> groupDao(gid).observeChatMessages() }
+      .map { rows -> rows.mapNotNull { runCatching { json.decodeFromString<ChatMessage>(it.payloadJson) }.getOrNull() } }
       .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
   val localDbStats: StateFlow<LocalDbStats> =
@@ -131,7 +152,7 @@ class RiderRepository(
       mediaFolders,
       mediaItems,
       personalExpenses,
-      dao.observeDraftCount(),
+      _activeGroupId.flatMapLatest { gid -> groupDao(gid).observeDraftCount() },
       syncOutbox,
     ) { arr ->
       @Suppress("UNCHECKED_CAST")
@@ -155,62 +176,88 @@ class RiderRepository(
   }
 
   private suspend fun seedIfEmpty() {
+    // 1. Seed Main App Database (Users & Rider Groups)
+    if (mainDao.countUsers() == 0) {
+      val userEntities = SeedData.users.map { UserEntity(it.id, json.encodeToString(it)) }
+      mainDao.upsertUsers(userEntities)
+      mainDao.upsertBlob(AppConfigBlobEntity("rider_groups_list", json.encodeToString(defaultGroups())))
+    }
+    // 2. Seed each initial Rider Group's separate database
+    ensureGroupDbSeeded("grp_kolkata")
+    ensureGroupDbSeeded("grp_deccan")
+  }
+
+  private suspend fun ensureGroupDbSeeded(groupId: String) {
+    val gDao = groupDao(groupId)
     val year = LocalDate.now().year
     val holidayEntities = (SeedData.holidaysForYear(year) + SeedData.holidaysForYear(year + 1)).map {
       HolidayEntity(it.id, it.regionCode, it.dateIso, json.encodeToString(it))
     }
-    if (dao.countUsers() > 0) {
-      // Ensure newly added regional holidays (e.g. Kolkata / West Bengal) are present on upgrades
-      dao.upsertHolidays(holidayEntities.filter { it.regionCode == "IN-WB" })
-      if (dao.countChatMessages() == 0) {
-        seedStarterChatMessages()
+    if (gDao.getAllHolidaysOnce().isNotEmpty()) {
+      gDao.upsertHolidays(holidayEntities.filter { it.regionCode == "IN-WB" })
+      if (gDao.countChatMessages() == 0 && groupId == "grp_kolkata") {
+        seedStarterChatMessagesForGroup(gDao, groupId)
       }
       return
     }
-    val userEntities = SeedData.users.map { UserEntity(it.id, json.encodeToString(it)) }
-    val initialTours = SeedData.initialTours()
-    val tourEntities = initialTours.map { it.toEntity() }
-    val pollEntities = SeedData.initialPolls().map { PollEntity(it.id, it.createdAtEpochMs, json.encodeToString(it)) }
-    val folderEntities = SeedData.initialMediaFolders().map { MediaFolderEntity(it.id, it.tourId, it.createdAtEpochMs, json.encodeToString(it)) }
-    val mediaEntities = SeedData.initialMediaItems().map { MediaItemEntity(it.id, it.tourId, it.folderId, it.createdAtEpochMs, json.encodeToString(it)) }
-    val cfgEntity = StorageConfigEntity("singleton", json.encodeToString(MediaStorageConfig()))
 
-    dao.upsertUsers(userEntities)
-    dao.upsertHolidays(holidayEntities)
-    dao.upsertTours(tourEntities)
-    dao.upsertPolls(pollEntities)
-    dao.upsertMediaFolders(folderEntities)
-    dao.upsertMediaItems(mediaEntities)
-    dao.upsertStorageConfig(cfgEntity)
-    seedStarterChatMessages()
+    gDao.upsertHolidays(holidayEntities)
+    gDao.upsertStorageConfig(StorageConfigEntity("singleton", json.encodeToString(MediaStorageConfig())))
 
-    // Seed linked personal expenses from any initial synced ledger entries
-    val initialPersonal = initialTours.flatMap { tour ->
-      tour.ledger.filter { it.syncToPersonalExpense }.map { tx ->
-        PersonalExpenseEntity(
-          id = "pe_${tx.id}",
-          tourId = tour.id,
-          ledgerTransactionId = tx.id,
-          title = tx.title,
-          amountInr = tx.amountInr,
-          category = tx.expenseCategory.name,
-          userId = tx.memberId,
-          createdAtEpochMs = tx.timestampEpochMs,
-        )
+    if (groupId == "grp_kolkata") {
+      val initialTours = SeedData.initialTours()
+      val tourEntities = initialTours.map { it.toEntity() }
+      val pollEntities = SeedData.initialPolls().map { PollEntity(it.id, it.createdAtEpochMs, json.encodeToString(it)) }
+      val folderEntities = SeedData.initialMediaFolders().map { MediaFolderEntity(it.id, it.tourId, it.createdAtEpochMs, json.encodeToString(it)) }
+      val mediaEntities = SeedData.initialMediaItems().map { MediaItemEntity(it.id, it.tourId, it.folderId, it.createdAtEpochMs, json.encodeToString(it)) }
+      gDao.upsertTours(tourEntities)
+      gDao.upsertPolls(pollEntities)
+      gDao.upsertMediaFolders(folderEntities)
+      gDao.upsertMediaItems(mediaEntities)
+      seedStarterChatMessagesForGroup(gDao, groupId)
+
+      val outbox = buildList {
+        tourEntities.forEach { add(LocalDbMigrationHelper.createOutboxEntry(FirestoreCollections.TOURS, it.id, OutboxOperation.UPSERT, it.payloadJson)) }
+        pollEntities.forEach { add(LocalDbMigrationHelper.createOutboxEntry(FirestoreCollections.POLLS, it.id, OutboxOperation.UPSERT, it.payloadJson)) }
+        folderEntities.forEach { add(LocalDbMigrationHelper.createOutboxEntry(FirestoreCollections.MEDIA_FOLDERS, it.id, OutboxOperation.UPSERT, it.payloadJson)) }
+        mediaEntities.forEach { add(LocalDbMigrationHelper.createOutboxEntry(FirestoreCollections.MEDIA_ITEMS, it.id, OutboxOperation.UPSERT, it.payloadJson)) }
       }
+      gDao.upsertOutbox(outbox)
+    } else if (groupId == "grp_deccan") {
+      val deccanTour = SeedData.initialTours().first().copy(
+        id = "tour_deccan_sahyadri",
+        title = "Deccan Sahyadri Ghat Run",
+        origin = "Pune",
+        destination = "Mahabaleshwar",
+        distanceKm = 240,
+      )
+      gDao.upsertTours(listOf(deccanTour.toEntity()))
+      seedStarterChatMessagesForGroup(gDao, groupId)
     }
-    initialPersonal.forEach { dao.upsertPersonalExpense(it) }
+  }
 
-    // Stage initial records into sync_outbox so local DB is immediately backfill-ready for Firebase
-    val outbox = buildList {
-      userEntities.forEach { add(LocalDbMigrationHelper.createOutboxEntry(FirestoreCollections.USERS, it.id, OutboxOperation.UPSERT, it.payloadJson)) }
-      tourEntities.forEach { add(LocalDbMigrationHelper.createOutboxEntry(FirestoreCollections.TOURS, it.id, OutboxOperation.UPSERT, it.payloadJson)) }
-      pollEntities.forEach { add(LocalDbMigrationHelper.createOutboxEntry(FirestoreCollections.POLLS, it.id, OutboxOperation.UPSERT, it.payloadJson)) }
-      folderEntities.forEach { add(LocalDbMigrationHelper.createOutboxEntry(FirestoreCollections.MEDIA_FOLDERS, it.id, OutboxOperation.UPSERT, it.payloadJson)) }
-      mediaEntities.forEach { add(LocalDbMigrationHelper.createOutboxEntry(FirestoreCollections.MEDIA_ITEMS, it.id, OutboxOperation.UPSERT, it.payloadJson)) }
-      add(LocalDbMigrationHelper.createOutboxEntry(FirestoreCollections.STORAGE_CONFIG, cfgEntity.id, OutboxOperation.UPSERT, cfgEntity.payloadJson))
+  private suspend fun seedStarterChatMessagesForGroup(gDao: RiderDao, groupId: String) {
+    val now = System.currentTimeMillis()
+    val welcome = if (groupId == "grp_kolkata") {
+      "Welcome to Kolkata East Riders Lounge! Check Calendar for upcoming long weekends & vote on our next ride."
+    } else {
+      "Welcome to Deccan Sahyadri Club! Isolated database active for Pune & Sahyadri rides."
     }
-    dao.upsertOutbox(outbox)
+    val starter = listOf(
+      ChatMessage(
+        id = "msg_seed_${groupId}_1",
+        groupId = groupId,
+        roomId = "club_lounge",
+        roomTitle = "Club Lounge",
+        senderId = if (groupId == "grp_kolkata") "u_admin" else "u_leader",
+        senderName = if (groupId == "grp_kolkata") "Amit Deshmukh" else "Rohan Kulkarni",
+        senderRole = if (groupId == "grp_kolkata") UserRole.ADMIN else UserRole.LEADER,
+        text = welcome,
+        isPinned = true,
+        createdAtEpochMs = now - 3_600_000L,
+      ),
+    )
+    gDao.upsertChatMessages(starter.map { ChatMessageEntity(it.id, it.roomId, it.createdAtEpochMs, json.encodeToString(it)) })
   }
 
   private fun Tour.toEntity(): TourEntity =
@@ -231,6 +278,11 @@ class RiderRepository(
 
   fun switchUser(userId: String) {
     _currentUserId.value = userId
+    val user = users.value.firstOrNull { it.id == userId }
+    val firstAllowedGroup = groups.value.firstOrNull { user?.isSuperAdmin == true || userId in it.memberIds }
+    if (firstAllowedGroup != null && firstAllowedGroup.id != _activeGroupId.value) {
+      switchActiveGroup(firstAllowedGroup.id)
+    }
   }
 
   suspend fun registerUser(name: String, email: String, phone: String, homeCity: String, bikeModel: String): RiderUser {
@@ -241,12 +293,11 @@ class RiderRepository(
       phone = phone.trim(),
       role = UserRole.MEMBER,
       status = RegistrationStatus.PENDING,
-      homeCity = homeCity.trim().ifBlank { "Pune" },
+      homeCity = homeCity.trim().ifBlank { "Kolkata" },
       defaultBikeModel = bikeModel.trim(),
     )
     val payload = json.encodeToString(newUser)
-    dao.upsertUsers(listOf(UserEntity(newUser.id, payload)))
-    stageOutbox(FirestoreCollections.USERS, newUser.id, OutboxOperation.UPSERT, payload)
+    mainDao.upsertUsers(listOf(UserEntity(newUser.id, payload)))
     return newUser
   }
 
@@ -254,8 +305,7 @@ class RiderRepository(
     val existing = users.value.firstOrNull { it.id == userId } ?: return
     val updated = existing.copy(status = status, role = role)
     val payload = json.encodeToString(updated)
-    dao.upsertUsers(listOf(UserEntity(updated.id, payload)))
-    stageOutbox(FirestoreCollections.USERS, updated.id, OutboxOperation.UPSERT, payload)
+    mainDao.upsertUsers(listOf(UserEntity(updated.id, payload)))
   }
 
   suspend fun saveTour(tour: Tour, deduplicate: Boolean = false): Tour {
@@ -826,6 +876,7 @@ class RiderRepository(
 
   fun switchActiveGroup(groupId: String) {
     _activeGroupId.value = groupId
+    scope.launch { ensureGroupDbSeeded(groupId) }
   }
 
   suspend fun createGroup(
@@ -913,7 +964,13 @@ class RiderRepository(
     return Result.success(Unit)
   }
 
-  suspend fun initiateGroupDatabaseProvisioning(groupId: String, region: String): Result<RiderGroup> {
+  suspend fun initiateGroupDatabaseProvisioning(
+    groupId: String,
+    region: String,
+    firebaseProjectId: String = "rider-club-app",
+    namedDatabaseId: String? = null,
+    realtimeDbUrl: String = "",
+  ): Result<RiderGroup> {
     val actor = currentUser.value
     val target = groups.value.firstOrNull { it.id == groupId }
       ?: return Result.failure(IllegalStateException("Group not found."))
@@ -923,25 +980,30 @@ class RiderRepository(
     if (target.status == ProvisioningStatus.DISABLED) {
       return Result.failure(IllegalStateException("Disabled group cannot be provisioned until re-enabled by Super Admin."))
     }
+    val effectiveDbId = namedDatabaseId?.trim()?.ifBlank { null } ?: target.namedDatabaseId
+    val effectiveProject = firebaseProjectId.trim().ifBlank { target.firebaseProjectId }
     val configuring = target.copy(
       status = ProvisioningStatus.CONFIGURING,
+      namedDatabaseId = effectiveDbId,
+      firebaseProjectId = effectiveProject,
+      realtimeDbUrl = realtimeDbUrl.trim(),
       firebaseRegion = region,
-      provisioningMessage = "Provisioning job queued for privileged backend (${target.namedDatabaseId} @ $region)",
+      provisioningMessage = "Provisioning job queued for $effectiveDbId @ $region ($effectiveProject)",
     )
     saveGroups(groups.value.map { if (it.id == groupId) configuring else it })
+    ensureGroupDbSeeded(groupId)
     appendProvisioningAudit(
       groupId = groupId,
       action = "PROVISIONING_INITIATED",
       actorName = actor?.name ?: "Group Admin",
       status = ProvisioningStatus.CONFIGURING,
-      detail = "Idempotent setup requested for ${target.namedDatabaseId} in $region (no client credentials in APK)",
+      detail = "Idempotent setup for $effectiveDbId in $region (Project: $effectiveProject)",
     )
 
-    // In local-first mode, complete staged local DB readiness while preserving outbox record for backend
-    val completedStatus = if (firebaseSyncPort.isFirebaseConnected) ProvisioningStatus.ACTIVE else ProvisioningStatus.ACTIVE
+    val completedStatus = ProvisioningStatus.ACTIVE
     val finalized = configuring.copy(
       status = completedStatus,
-      provisioningMessage = "Named DB '${target.namedDatabaseId}' staged ($region); rules & seed ready for Firebase backend",
+      provisioningMessage = "Separate Group DB '${GroupDatabaseManager.dbFileName(groupId)}' -> '$effectiveDbId' ($region) active",
     )
     saveGroups(groups.value.map { if (it.id == groupId) finalized else it })
     appendProvisioningAudit(
@@ -949,15 +1011,14 @@ class RiderRepository(
       action = "PROVISIONING_STAGED",
       actorName = actor?.name ?: "Group Admin",
       status = completedStatus,
-      detail = "Local mirror & outbox ready for ${target.namedDatabaseId}",
+      detail = "Separate DB ${GroupDatabaseManager.dbFileName(groupId)} mapped to $effectiveDbId",
     )
     return Result.success(finalized)
   }
 
   private suspend fun saveGroups(list: List<RiderGroup>) {
     val payload = json.encodeToString(list)
-    dao.upsertConfigBlob(AppConfigBlobEntity(id = "rider_groups_list", payloadJson = payload))
-    stageOutbox("groups", "rider_groups_list", OutboxOperation.UPSERT, payload)
+    mainDao.upsertBlob(AppConfigBlobEntity(id = "rider_groups_list", payloadJson = payload))
   }
 
   private suspend fun appendProvisioningAudit(
@@ -978,7 +1039,7 @@ class RiderRepository(
     )
     val updated = listOf(entry) + provisioningAudit.value.take(49)
     val payload = json.encodeToString(updated)
-    dao.upsertConfigBlob(AppConfigBlobEntity(id = "provisioning_audit", payloadJson = payload))
+    mainDao.upsertBlob(AppConfigBlobEntity(id = "provisioning_audit", payloadJson = payload))
   }
 
   suspend fun setLocationOptIn(tourId: String, memberId: String, optedIn: Boolean) {

@@ -28,6 +28,8 @@ data class RiderGroup(
   val assignedAdminName: String,
   val status: ProvisioningStatus = ProvisioningStatus.ACTIVE,
   val namedDatabaseId: String,
+  val firebaseProjectId: String = "rider-club-app",
+  val realtimeDbUrl: String = "",
   val firebaseRegion: String = "asia-south1",
   val memberIds: List<String> = emptyList(),
   val createdAtEpochMs: Long = 0L,
