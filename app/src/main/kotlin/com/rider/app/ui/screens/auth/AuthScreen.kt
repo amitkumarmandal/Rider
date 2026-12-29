@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.rider.app.R
 import com.rider.app.core.model.RegistrationStatus
 import com.rider.app.core.model.RiderUser
+import com.rider.app.core.model.UserRole
 import com.rider.app.data.RiderRepository
 import com.rider.app.ui.components.BadgeChip
 import com.rider.app.ui.components.RiderHairlineCard
@@ -131,6 +132,16 @@ fun AuthScreen(
                 },
                 modifier = Modifier.fillMaxWidth(),
               ) {
+                val typeLabel = when {
+                  user.isSuperAdmin -> "SUPER ADMIN"
+                  user.role == UserRole.ADMIN || user.role == UserRole.LEADER -> "ADMIN"
+                  else -> "MEMBER"
+                }
+                val typeDesc = when {
+                  user.isSuperAdmin -> "Creates Rider Groups with assigned Admin"
+                  user.role == UserRole.ADMIN || user.role == UserRole.LEADER -> "Adds members, creates polls & tours"
+                  else -> "Votes, views calendar & tour details"
+                }
                 Row(
                   modifier = Modifier.fillMaxWidth().padding(RiderSpacing.md),
                   horizontalArrangement = Arrangement.SpaceBetween,
@@ -139,9 +150,11 @@ fun AuthScreen(
                   Column(modifier = Modifier.weight(1f)) {
                     Text(user.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Text("${user.email} • ${user.homeCity}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(typeDesc, style = MaterialTheme.typography.labelSmall, color = PrimaryIndigo)
                   }
+                  Spacer(Modifier.width(8.dp))
                   BadgeChip(
-                    label = "${user.role.name} • ${user.status.name}",
+                    label = "$typeLabel • ${user.status.name}",
                     containerColor = if (user.status == RegistrationStatus.APPROVED) RiderEmerald.copy(0.14f) else RiderAmber.copy(0.16f),
                     contentColor = if (user.status == RegistrationStatus.APPROVED) RiderEmerald else RiderAmber,
                   )

@@ -251,7 +251,7 @@ private fun LeftPanelShell(
             )
           }
           BadgeChip(
-            label = currentUser?.role?.name ?: "MEMBER",
+            label = effectiveRole.label.uppercase(),
             containerColor = PrimaryIndigo.copy(alpha = 0.14f),
             contentColor = PrimaryIndigo,
           )
