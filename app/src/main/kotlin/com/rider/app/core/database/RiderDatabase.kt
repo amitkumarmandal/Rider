@@ -19,8 +19,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     PersonalExpenseEntity::class,
     TourDraftEntity::class,
     SyncOutboxEntity::class,
+    ChatMessageEntity::class,
+    AppConfigBlobEntity::class,
   ],
-  version = 2,
+  version = 3,
   exportSchema = false,
 )
 abstract class RiderDatabase : RoomDatabase() {
@@ -80,6 +82,32 @@ abstract class RiderDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `chat_messages` (
+            `id` TEXT NOT NULL,
+            `roomId` TEXT NOT NULL,
+            `createdAtEpochMs` INTEGER NOT NULL,
+            `payloadJson` TEXT NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_messages_roomId` ON `chat_messages` (`roomId`)")
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `app_config_blobs` (
+            `id` TEXT NOT NULL,
+            `payloadJson` TEXT NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+      }
+    }
+
     fun getInstance(context: Context): RiderDatabase {
       return INSTANCE ?: synchronized(this) {
         INSTANCE ?: Room.databaseBuilder(
@@ -87,7 +115,7 @@ abstract class RiderDatabase : RoomDatabase() {
           RiderDatabase::class.java,
           "rider_app.db",
         )
-          .addMigrations(MIGRATION_1_2)
+          .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
           .build()
           .also { INSTANCE = it }
       }

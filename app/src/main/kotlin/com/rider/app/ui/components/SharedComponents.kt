@@ -648,9 +648,13 @@ fun CurrencyMaskText(
 @Composable
 fun StatusPill(status: TourStatus, modifier: Modifier = Modifier) {
   val (bg, fg) = when (status) {
-    TourStatus.ACTIVE -> Color.White.copy(alpha = 0.95f) to Color(0xFFD97706)
+    TourStatus.DRAFT -> Color.White.copy(alpha = 0.95f) to Color(0xFF64748B)
+    TourStatus.REGISTERED -> Color.White.copy(alpha = 0.95f) to Color(0xFF4F46E5)
     TourStatus.PLANNING -> Color.White.copy(alpha = 0.95f) to Color(0xFF0284C7)
+    TourStatus.READY -> Color.White.copy(alpha = 0.95f) to Color(0xFF0D9488)
+    TourStatus.ACTIVE -> Color.White.copy(alpha = 0.95f) to Color(0xFFD97706)
     TourStatus.COMPLETED -> Color.White.copy(alpha = 0.95f) to Color(0xFF16A34A)
+    TourStatus.CLOSED -> Color.White.copy(alpha = 0.95f) to Color(0xFF475569)
     TourStatus.CANCELLED -> Color.White.copy(alpha = 0.95f) to Color(0xFFDC2626)
   }
   Box(

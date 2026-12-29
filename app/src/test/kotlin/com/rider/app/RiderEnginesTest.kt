@@ -137,4 +137,281 @@ class RiderEnginesTest {
     val res = port.backfillAll(listOf(entry))
     assertTrue(res.isFailure)
   }
+
+  @Test
+  fun groupPermissions_enforcesSuperAdminVsGroupAdminVsMemberBoundaries() {
+    val superAdmin = RiderUser("u1", "Super", "s@r.in", "1", role = UserRole.ADMIN, isSuperAdmin = true)
+    val groupAdmin = RiderUser("u2", "GAdmin", "g@r.in", "2", role = UserRole.LEADER, isSuperAdmin = false)
+    val member = RiderUser("u3", "Mem", "m@r.in", "3", role = UserRole.MEMBER, isSuperAdmin = false)
+    val group = RiderGroup(
+      id = "grp1",
+      name = "Kolkata Riders",
+      description = "East Hub",
+      assignedAdminId = "u2",
+      assignedAdminName = "GAdmin",
+      namedDatabaseId = "rider-kolkata",
+      memberIds = listOf("u2", "u3"),
+    )
+
+    assertTrue(GroupPermissions.canCreateOrDisableGroup(superAdmin))
+    assertFalse(GroupPermissions.canCreateOrDisableGroup(groupAdmin))
+    assertFalse(GroupPermissions.canCreateOrDisableGroup(member))
+
+    // Super Admin cannot initiate DB setup for a group assigned to another Group Admin
+    assertFalse(GroupPermissions.canInitiateDatabaseSetup(superAdmin, group))
+    assertTrue(GroupPermissions.canInitiateDatabaseSetup(groupAdmin, group))
+    assertFalse(GroupPermissions.canInitiateDatabaseSetup(member, group))
+
+    assertEquals(GroupRole.SUPER_ADMIN, GroupPermissions.effectiveRole(superAdmin, group))
+    assertEquals(GroupRole.GROUP_ADMIN, GroupPermissions.effectiveRole(groupAdmin, group))
+    assertEquals(GroupRole.MEMBER, GroupPermissions.effectiveRole(member, group))
+  }
+
+  @Test
+  fun smartCalendar_handlesLeapYearFifthSaturdayOddSaturdayAndOverrides() {
+    // 2028 is a leap year; Feb 29 2028 is a Tuesday
+    val leapHoliday = RegionalHoliday("h_leap", "Leap Day Fest", "2028-02-29", "IN-WB", "Kolkata")
+    val leapWindows = SmartCalendarEngine.findSmartWindows(
+      holidays = listOf(leapHoliday),
+      regionCode = "IN-WB",
+      schedule = WorkSchedule.FIVE_DAY,
+      paidLeaveQuota = 2,
+      departureCity = "Kolkata",
+      year = 2028,
+    )
+    assertTrue(leapWindows.any { it.startDateIso <= "2028-02-29" && it.endDateIso >= "2028-02-29" })
+
+    // May 2026: May 2 (1st Sat), May 9 (2nd Sat), May 16 (3rd Sat), May 23 (4th Sat), May 30 (5th Sat)
+    assertTrue(SmartCalendarEngine.isScheduledOffDay(LocalDate.of(2026, 5, 2), WorkSchedule.ODD_SATURDAY))
+    assertFalse(SmartCalendarEngine.isScheduledOffDay(LocalDate.of(2026, 5, 9), WorkSchedule.ODD_SATURDAY))
+    assertTrue(SmartCalendarEngine.isScheduledOffDay(LocalDate.of(2026, 5, 16), WorkSchedule.ODD_SATURDAY))
+    assertFalse(SmartCalendarEngine.isScheduledOffDay(LocalDate.of(2026, 5, 30), WorkSchedule.ALT_SATURDAY))
+    assertFalse(SmartCalendarEngine.isScheduledOffDay(LocalDate.of(2026, 5, 30), WorkSchedule.ODD_SATURDAY))
+
+    // Custom off days (Friday + Sunday)
+    val customOffs = setOf(java.time.DayOfWeek.FRIDAY, java.time.DayOfWeek.SUNDAY)
+    assertTrue(SmartCalendarEngine.isScheduledOffDay(LocalDate.of(2026, 5, 1), WorkSchedule.CUSTOM, customOffs))
+    assertFalse(SmartCalendarEngine.isScheduledOffDay(LocalDate.of(2026, 5, 2), WorkSchedule.CUSTOM, customOffs))
+
+    // Overlapping regional + office override on same date
+    val base = RegionalHoliday("h1", "Pooja", "2026-10-19", "IN-WB", "Kolkata")
+    val overrideHol = RegionalHoliday("h2", "Pooja", "2026-10-19", "IN-WB", "Office Override")
+    val combined = SmartCalendarEngine.findSmartWindows(
+      holidays = listOf(base),
+      regionCode = "IN-WB",
+      schedule = WorkSchedule.FIVE_DAY,
+      paidLeaveQuota = 2,
+      departureCity = "Kolkata",
+      year = 2026,
+      officeOverrideHolidays = listOf(overrideHol),
+    )
+    assertTrue(combined.isNotEmpty())
+  }
+
+  @Test
+  fun pollRules_enforcesSingleChoiceVoteChangeAndClosedStates() {
+    val opts = listOf(
+      PollTourOption("o1", "Digha", "Kolkata", "Digha", listOf("Beach"), 2, 180, 5000, "2026-05-01"),
+      PollTourOption("o2", "Darjeeling", "Kolkata", "Darjeeling", listOf("Hills"), 4, 600, 10000, "2026-05-01"),
+    )
+    val singlePoll = TourPoll(
+      id = "p1",
+      title = "May Ride",
+      description = "Pick one",
+      createdById = "u_admin",
+      createdByName = "Amit",
+      deadlineIso = "2026-04-25",
+      allowMultipleChoices = false,
+      allowVoteChanges = false,
+      options = opts,
+      createdAtEpochMs = 1L,
+    )
+
+    // Multi-option selection rejected on single-choice poll
+    val multiErr = PollRules.validateAndRecordVote(singlePoll, "u1", "Rohan", listOf("o1", "o2"), VoteResponse.YES, "")
+    assertTrue(multiErr.isFailure)
+
+    // First valid single vote succeeds
+    val voted = PollRules.validateAndRecordVote(singlePoll, "u1", "Rohan", listOf("o1"), VoteResponse.YES, "In!").getOrThrow()
+    assertEquals(1, voted.votes.size)
+
+    // Changing vote rejected when allowVoteChanges == false
+    val lockedErr = PollRules.validateAndRecordVote(voted, "u1", "Rohan", listOf("o2"), VoteResponse.MAYBE, "")
+    assertTrue(lockedErr.isFailure)
+
+    // When allowVoteChanges == true, vote replaces existing user vote cleanly
+    val changeable = voted.copy(allowVoteChanges = true)
+    val updated = PollRules.validateAndRecordVote(changeable, "u1", "Rohan", listOf("o2"), VoteResponse.YES, "Changed").getOrThrow()
+    assertEquals(1, updated.votes.size)
+    assertEquals(listOf("o2"), updated.votes.first().selectedOptionIds)
+
+    // Closed poll rejects votes
+    val closedErr = PollRules.validateAndRecordVote(updated.copy(isClosed = true), "u2", "Sneha", listOf("o1"), VoteResponse.YES, "")
+    assertTrue(closedErr.isFailure)
+  }
+
+  @Test
+  fun tourLifecycle_preventsDuplicatesOverCapacityAndRespectsAcceptance() {
+    val base = Tour(
+      id = "t_cap",
+      title = "Capacity Test",
+      origin = "Kolkata",
+      destination = "Digha",
+      startDateIso = "2026-06-01",
+      endDateIso = "2026-06-03",
+      capacity = 2,
+      status = TourStatus.REGISTERED,
+      members = listOf(TourMember("u1", "Amit", role = MemberRole.LEADER)),
+    )
+
+    // Duplicate rejected
+    val dup = TourLifecycleRules.addParticipant(base, TourMember("u1", "Amit"))
+    assertTrue(dup.isFailure)
+
+    // Adding second member succeeds
+    val withTwo = TourLifecycleRules.addParticipant(
+      base,
+      TourMember("u2", "Rohan", acceptanceStatus = ParticipantAcceptanceStatus.INVITED),
+    ).getOrThrow()
+    assertEquals(2, withTwo.members.size)
+
+    // Adding third member exceeds capacity=2 -> rejected
+    val overCap = TourLifecycleRules.addParticipant(withTwo, TourMember("u3", "Sneha"))
+    assertTrue(overCap.isFailure)
+
+    // Acceptance transition
+    val accepted = TourLifecycleRules.updateParticipantAcceptance(withTwo, "u2", ParticipantAcceptanceStatus.ACCEPTED)
+    assertEquals(ParticipantAcceptanceStatus.ACCEPTED, accepted.members.first { it.id == "u2" }.acceptanceStatus)
+
+    // Read-only lifecycle lock check
+    assertTrue(TourLifecycleRules.isReadOnly(TourStatus.CLOSED))
+    assertTrue(TourLifecycleRules.isReadOnly(TourStatus.COMPLETED))
+    assertFalse(TourLifecycleRules.isReadOnly(TourStatus.READY))
+  }
+
+  @Test
+  fun manualPayment_tracksPartialBalancesAuditedVoidsAndMemberPrivacy() {
+    val members = listOf(
+      TourMember("u1", "Amit", role = MemberRole.LEADER),
+      TourMember("u2", "Rohan"),
+      TourMember("u3", "Sneha"),
+    )
+    val dues = listOf(
+      ParticipantDueConfig("u1", "Amit", 4000, isWaived = false),
+      ParticipantDueConfig("u2", "Rohan", 4000, isWaived = false),
+      ParticipantDueConfig("u3", "Sneha", 4000, isWaived = true),
+    )
+    val p1 = ManualPaymentRecord("mp1", "u2", "Rohan", 1500, "2026-06-01", PaymentMethod.UPI, "Part 1", "u1", "Amit", 10L)
+    val p2 = ManualPaymentRecord("mp2", "u2", "Rohan", 2500, "2026-06-02", PaymentMethod.CASH, "Part 2", "u1", "Amit", 20L)
+    val tour = Tour(
+      id = "t_pay",
+      title = "Payment Test",
+      origin = "Kolkata",
+      destination = "Digha",
+      startDateIso = "2026-06-10",
+      endDateIso = "2026-06-12",
+      members = members,
+      participantDues = dues,
+      manualPayments = listOf(p1, p2),
+    )
+
+    // Full payment -> PAID
+    val adminSummaries = ManualPaymentEngine.visibleMemberSummaries(tour, viewerId = "u1", isGroupAdmin = true)
+    assertEquals(3, adminSummaries.size)
+    assertEquals(ParticipantDueStatus.PAID, adminSummaries.first { it.memberId == "u2" }.status)
+    assertEquals(ParticipantDueStatus.WAIVED, adminSummaries.first { it.memberId == "u3" }.status)
+
+    // Audited void on mp2 -> balance restored to 2500 & status PARTIALLY_PAID, voided record preserved
+    val voidedList = ManualPaymentEngine.voidPayment(tour.manualPayments, "mp2", "Duplicate entry", "Amit").getOrThrow()
+    val tourAfterVoid = tour.copy(manualPayments = voidedList)
+    val rohanAfterVoid = ManualPaymentEngine.visibleMemberSummaries(tourAfterVoid, viewerId = "u2", isGroupAdmin = false)
+    assertEquals(1, rohanAfterVoid.size) // Member sees ONLY own summary!
+    assertEquals(1500, rohanAfterVoid.first().paidInr)
+    assertEquals(2500, rohanAfterVoid.first().balanceInr)
+    assertEquals(ParticipantDueStatus.PARTIALLY_PAID, rohanAfterVoid.first().status)
+
+    // Member payment list privacy: u1 has 0 payments, u2 has 2 records
+    assertTrue(ManualPaymentEngine.visiblePayments(tourAfterVoid, viewerId = "u1", isGroupAdmin = false).isEmpty())
+    assertEquals(2, ManualPaymentEngine.visiblePayments(tourAfterVoid, viewerId = "u2", isGroupAdmin = false).size)
+  }
+
+  @Test
+  fun chatModeration_enforcesBlockedUsersKeywordsAndGroupIsolation() {
+    val member = RiderUser("u2", "Rohan", "r@r.in", "2", role = UserRole.MEMBER)
+    val baseMod = ChatModerationConfig(
+      chatEnabled = true,
+      blockedUserIds = listOf("u_blocked"),
+      blockedKeywords = listOf("spam", "scam"),
+      keywordAction = KeywordModerationAction.BLOCK_MESSAGE,
+    )
+
+    // Blocked user rejected
+    val blockedSender = member.copy(id = "u_blocked")
+    val resUser = ChatModerationEngine.evaluateAndBuildMessage(
+      groupId = "grp_kolkata", roomId = "club_lounge", roomTitle = "Club Lounge",
+      sender = blockedSender, isGroupAdmin = false, rawText = "Hello",
+      mentionedNames = emptyList(), replyTo = null, moderation = baseMod,
+    )
+    assertTrue(resUser is ChatSendResult.Rejected)
+
+    // Keyword BLOCK_MESSAGE rejected
+    val resKwBlock = ChatModerationEngine.evaluateAndBuildMessage(
+      groupId = "grp_kolkata", roomId = "club_lounge", roomTitle = "Club Lounge",
+      sender = member, isGroupAdmin = false, rawText = "Join this SPAM link",
+      mentionedNames = emptyList(), replyTo = null, moderation = baseMod,
+    )
+    assertTrue(resKwBlock is ChatSendResult.Rejected)
+
+    // Keyword MASK_KEYWORDS masks with ***
+    val maskMod = baseMod.copy(keywordAction = KeywordModerationAction.MASK_KEYWORDS)
+    val resMask = ChatModerationEngine.evaluateAndBuildMessage(
+      groupId = "grp_kolkata", roomId = "club_lounge", roomTitle = "Club Lounge",
+      sender = member, isGroupAdmin = false, rawText = "Avoid scam offers",
+      mentionedNames = emptyList(), replyTo = null, moderation = maskMod,
+    )
+    assertTrue(resMask is ChatSendResult.Sent)
+    val maskedMsg = (resMask as ChatSendResult.Sent).message
+    assertTrue(maskedMsg.isFlagged)
+    assertEquals("Avoid *** offers", maskedMsg.text)
+
+    // Cross-group isolation: Kolkata message never leaks into Deccan group
+    val otherGroupMsg = maskedMsg.copy(id = "m_other", groupId = "grp_deccan")
+    val kolkataFeed = ChatModerationEngine.filterMessagesForGroupAndRoom(listOf(maskedMsg, otherGroupMsg), "grp_kolkata", "club_lounge")
+    assertEquals(1, kolkataFeed.size)
+    assertEquals("grp_kolkata", kolkataFeed.first().groupId)
+  }
+
+  @Test
+  fun liveRideTelemetry_respectsOptInStaleThresholdAndEndedTours() {
+    val now = 1_000_000L
+    assertFalse(LiveRideTelemetryRules.isBeaconStale(now - 15_000L, now))
+    assertTrue(LiveRideTelemetryRules.isBeaconStale(now - 90_000L, now))
+    assertTrue(LiveRideTelemetryRules.isBeaconStale(0L, now))
+
+    val activeTour = Tour(
+      id = "t_live",
+      title = "Live Ride",
+      origin = "Kolkata",
+      destination = "Digha",
+      startDateIso = "2026-06-01",
+      endDateIso = "2026-06-03",
+      status = TourStatus.ACTIVE,
+      members = listOf(
+        TourMember("u1", "Amit", isLocationOptedIn = true),
+        TourMember("u2", "Rohan", isLocationOptedIn = false),
+      ),
+    )
+    val beacons = listOf(
+      LiveRiderBeacon("u1", "Amit", 22.5, 88.3, updatedAtEpochMs = now - 10_000L),
+      LiveRiderBeacon("u2", "Rohan", 22.4, 88.2, updatedAtEpochMs = now - 10_000L),
+      LiveRiderBeacon("u_outsider", "Stranger", 22.3, 88.1, updatedAtEpochMs = now - 10_000L),
+    )
+    val visible = LiveRideTelemetryRules.filterOptedInParticipantBeacons(activeTour, beacons)
+    assertEquals(1, visible.size)
+    assertEquals("u1", visible.first().memberId)
+
+    // Ended tour stops showing live beacons
+    val endedVisible = LiveRideTelemetryRules.filterOptedInParticipantBeacons(activeTour.copy(status = TourStatus.COMPLETED), beacons)
+    assertTrue(endedVisible.isEmpty())
+  }
 }

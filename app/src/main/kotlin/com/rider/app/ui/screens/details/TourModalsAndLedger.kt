@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.rider.app.core.domain.BalanceStatus
 import com.rider.app.core.domain.LedgerSettlementEngine
+import com.rider.app.core.domain.ManualPaymentEngine
 import com.rider.app.core.model.*
 import com.rider.app.core.platform.ShareExportOptions
 import com.rider.app.core.platform.ShareIntents
@@ -257,17 +258,31 @@ fun TourSharingHubSheet(
 fun TourLedgerSheet(
   tour: Tour,
   isReadOnly: Boolean,
+  viewerId: String? = null,
+  isGroupAdmin: Boolean = true,
+  onSetParticipantDue: (memberId: String, memberName: String, amountDueInr: Int, isWaived: Boolean) -> Unit = { _, _, _, _ -> },
+  onRecordManualPayment: (memberId: String, memberName: String, amountInr: Int, dateIso: String, method: PaymentMethod, notes: String) -> Unit = { _, _, _, _, _, _ -> },
+  onVoidManualPayment: (paymentId: String, reason: String) -> Unit = { _, _ -> },
   onAddTransaction: (LedgerTransaction) -> Unit,
   onDeleteTransaction: (String) -> Unit,
   onDismiss: () -> Unit,
 ) {
   var isMasked by remember { mutableStateOf(false) }
-  var subTab by remember { mutableIntStateOf(0) } // 0 = Member Balances, 1 = Transactions, 2 = Settle Up
+  var subTab by remember { mutableIntStateOf(0) } // 0 = Manual Payments, 1 = Balances, 2 = Transactions, 3 = Settle Up
   var txFilter by remember { mutableStateOf<LedgerEntryType?>(null) }
   var showEntryDialog by remember { mutableStateOf<LedgerEntryType?>(null) }
+  var dueEditMember by remember { mutableStateOf<MemberPaymentSummary?>(null) }
+  var showRecordManualDialog by remember { mutableStateOf(false) }
+  var voidTargetPayment by remember { mutableStateOf<ManualPaymentRecord?>(null) }
 
   val summary = remember(tour.members, tour.ledger) {
     LedgerSettlementEngine.calculate(tour.members, tour.ledger)
+  }
+  val paymentSummaries = remember(tour, viewerId, isGroupAdmin) {
+    ManualPaymentEngine.visibleMemberSummaries(tour, viewerId, isGroupAdmin)
+  }
+  val visibleManualPayments = remember(tour, viewerId, isGroupAdmin) {
+    ManualPaymentEngine.visiblePayments(tour, viewerId, isGroupAdmin)
   }
 
   ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -304,19 +319,19 @@ fun TourLedgerSheet(
       }
 
       item {
-        val tabs = listOf("Balances", "Transactions", "Settle Up")
+        val tabs = listOf("Payments", "Balances", "Transactions", "Settle Up")
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
           tabs.forEachIndexed { idx, label ->
             SegmentedButton(
               selected = subTab == idx,
               onClick = { subTab = idx },
               shape = SegmentedButtonDefaults.itemShape(idx, tabs.size),
-            ) { Text(label) }
+            ) { Text(label, maxLines = 1) }
           }
         }
       }
 
-      if (!isReadOnly) {
+      if (!isReadOnly && subTab in 1..3) {
         item {
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             Button(onClick = { showEntryDialog = LedgerEntryType.FUND_EXPENSE }, modifier = Modifier.weight(1f)) { Text("Pay Expense") }
@@ -327,6 +342,124 @@ fun TourLedgerSheet(
 
       when (subTab) {
         0 -> {
+          item {
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text(
+                text = if (isGroupAdmin) {
+                  "External Payments Only (Cash / UPI / Bank Transfer). Admin defines dues and records receipts; corrections use audited voids."
+                } else {
+                  "Showing your personal tour dues and externally recorded receipts only."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(10.dp),
+              )
+            }
+          }
+
+          if (isGroupAdmin && !isReadOnly && tour.members.isNotEmpty()) {
+            item {
+              Button(
+                onClick = { showRecordManualDialog = true },
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Icon(Icons.Default.Payments, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Record External Payment")
+              }
+            }
+          }
+
+          items(paymentSummaries, key = { it.memberId }) { ps ->
+            val badgeColor = when (ps.status) {
+              ParticipantDueStatus.PAID -> RiderEmerald
+              ParticipantDueStatus.PARTIALLY_PAID -> RiderAmber
+              ParticipantDueStatus.WAIVED -> RiderTeal
+              ParticipantDueStatus.PENDING -> RiderCrimson
+            }
+            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text(ps.memberName, fontWeight = FontWeight.Bold)
+                  Text(
+                    "Due: ${if (isMasked) "••••" else "₹${ps.dueInr}"} • Paid: ${if (isMasked) "••••" else "₹${ps.paidInr}"} • Bal: ${if (isMasked) "••••" else "₹${ps.balanceInr}"}",
+                    style = MaterialTheme.typography.bodySmall,
+                  )
+                }
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                  BadgeChip(ps.status.label, badgeColor.copy(alpha = 0.16f), badgeColor)
+                  if (isGroupAdmin && !isReadOnly) {
+                    TextButton(
+                      onClick = { dueEditMember = ps },
+                      contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    ) { Text("Set Due") }
+                  }
+                }
+              }
+            }
+          }
+
+          item {
+            Text(
+              "Recorded Payment History (${visibleManualPayments.size})",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+          if (visibleManualPayments.isEmpty()) {
+            item {
+              Text("No manual payment receipts recorded yet.", style = MaterialTheme.typography.bodySmall)
+            }
+          } else {
+            items(visibleManualPayments, key = { it.id }) { rec ->
+              OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text("${rec.memberName} • ${rec.method.label}", fontWeight = FontWeight.Bold)
+                      Text("Date: ${rec.paymentDateIso} • By ${rec.recordedByName}", style = MaterialTheme.typography.labelSmall)
+                      if (rec.notes.isNotBlank()) {
+                        Text(rec.notes, style = MaterialTheme.typography.bodySmall)
+                      }
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                      CurrencyMaskText(rec.amountInr, isMasked, color = if (rec.isVoided) RiderCrimson else RiderEmerald)
+                      if (rec.isVoided) {
+                        BadgeChip("VOIDED", RiderCrimson.copy(alpha = 0.16f), RiderCrimson)
+                      } else if (isGroupAdmin && !isReadOnly) {
+                        TextButton(
+                          onClick = { voidTargetPayment = rec },
+                          contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        ) { Text("Void", color = RiderCrimson) }
+                      }
+                    }
+                  }
+                  if (rec.isVoided) {
+                    Text(
+                      "Voided by ${rec.voidedByName}: ${rec.voidReason}",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = RiderCrimson,
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        1 -> {
           items(summary.memberBalances, key = { it.memberId }) { mb ->
             val statusColor = when (mb.status) {
               BalanceStatus.SURPLUS -> RiderEmerald
@@ -346,7 +479,7 @@ fun TourLedgerSheet(
           }
         }
 
-        1 -> {
+        2 -> {
           item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
               item { FilterChip(selected = txFilter == null, onClick = { txFilter = null }, label = { Text("All") }) }
@@ -377,7 +510,7 @@ fun TourLedgerSheet(
           }
         }
 
-        2 -> {
+        3 -> {
           if (summary.suggestedTransfers.isEmpty()) {
             item { Text("All balances are settled!", color = RiderEmerald, fontWeight = FontWeight.Bold) }
           } else {
@@ -416,6 +549,101 @@ fun TourLedgerSheet(
         }
       }
     }
+  }
+
+  dueEditMember?.let { ps ->
+    var dueText by remember { mutableStateOf(ps.dueInr.toString()) }
+    var waived by remember { mutableStateOf(ps.isWaived) }
+    AlertDialog(
+      onDismissRequest = { dueEditMember = null },
+      title = { Text("Set Due • ${ps.memberName}") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          OutlinedTextField(value = dueText, onValueChange = { dueText = it }, label = { Text("Amount Due (₹)") })
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = waived, onCheckedChange = { waived = it })
+            Text("Mark as Waived")
+          }
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            onSetParticipantDue(ps.memberId, ps.memberName, dueText.toIntOrNull() ?: 0, waived)
+            dueEditMember = null
+          },
+        ) { Text("Save Due") }
+      },
+      dismissButton = { TextButton(onClick = { dueEditMember = null }) { Text("Cancel") } },
+    )
+  }
+
+  if (showRecordManualDialog) {
+    var selectedMember by remember { mutableStateOf(tour.members.firstOrNull()) }
+    var amtText by remember { mutableStateOf("") }
+    var dateIso by remember { mutableStateOf(java.time.LocalDate.now().toString()) }
+    var method by remember { mutableStateOf(PaymentMethod.UPI) }
+    var notes by remember { mutableStateOf("") }
+    AlertDialog(
+      onDismissRequest = { showRecordManualDialog = false },
+      title = { Text("Record External Payment") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text("Participant", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+          LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(tour.members) { m ->
+              FilterChip(selected = selectedMember?.id == m.id, onClick = { selectedMember = m }, label = { Text(m.name.substringBefore(" ")) })
+            }
+          }
+          OutlinedTextField(value = amtText, onValueChange = { amtText = it }, label = { Text("Amount Received (₹)") })
+          OutlinedTextField(value = dateIso, onValueChange = { dateIso = it }, label = { Text("Payment Date (yyyy-MM-dd)") })
+          LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(PaymentMethod.entries) { pm ->
+              FilterChip(selected = method == pm, onClick = { method = pm }, label = { Text(pm.label) })
+            }
+          }
+          OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Reference / Notes") })
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            val m = selectedMember
+            val amt = amtText.toIntOrNull() ?: 0
+            if (m != null && amt > 0) {
+              onRecordManualPayment(m.id, m.name, amt, dateIso, method, notes)
+              showRecordManualDialog = false
+            }
+          },
+        ) { Text("Record Receipt") }
+      },
+      dismissButton = { TextButton(onClick = { showRecordManualDialog = false }) { Text("Cancel") } },
+    )
+  }
+
+  voidTargetPayment?.let { rec ->
+    var reason by remember { mutableStateOf("") }
+    AlertDialog(
+      onDismissRequest = { voidTargetPayment = null },
+      title = { Text("Audited Void • ₹${rec.amountInr}") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text("Voiding marks this entry as reversed while preserving audit history.", style = MaterialTheme.typography.bodySmall)
+          OutlinedTextField(value = reason, onValueChange = { reason = it }, label = { Text("Void Reason *") })
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            if (reason.isNotBlank()) {
+              onVoidManualPayment(rec.id, reason)
+              voidTargetPayment = null
+            }
+          },
+        ) { Text("Confirm Void") }
+      },
+      dismissButton = { TextButton(onClick = { voidTargetPayment = null }) { Text("Cancel") } },
+    )
   }
 
   showEntryDialog?.let { defaultType ->

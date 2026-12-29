@@ -13,6 +13,7 @@ object SeedData {
       email = "amit@riderclub.in",
       phone = "+91 98230 11223",
       role = UserRole.ADMIN,
+      isSuperAdmin = true,
       status = RegistrationStatus.APPROVED,
       homeCity = "Pune",
       defaultBikeModel = "Royal Enfield Himalayan 450",

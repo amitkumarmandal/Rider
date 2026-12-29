@@ -119,6 +119,29 @@ interface RiderDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertOutbox(items: List<SyncOutboxEntity>)
 
+  // Club Chat & Moderation
+  @Query("SELECT * FROM chat_messages ORDER BY createdAtEpochMs ASC")
+  fun observeChatMessages(): Flow<List<ChatMessageEntity>>
+
+  @Query("SELECT COUNT(*) FROM chat_messages")
+  suspend fun countChatMessages(): Int
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertChatMessages(items: List<ChatMessageEntity>)
+
+  @Query("DELETE FROM chat_messages WHERE id = :id")
+  suspend fun deleteChatMessageById(id: String)
+
+  // App Config & Moderation Blobs
+  @Query("SELECT * FROM app_config_blobs WHERE id = :id LIMIT 1")
+  fun observeConfigBlob(id: String): Flow<AppConfigBlobEntity?>
+
+  @Query("SELECT * FROM app_config_blobs WHERE id = :id LIMIT 1")
+  suspend fun getConfigBlobOnce(id: String): AppConfigBlobEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertConfigBlob(blob: AppConfigBlobEntity)
+
   @Query("UPDATE sync_outbox SET syncState = :newState WHERE outboxKey IN (:keys)")
   suspend fun updateOutboxState(keys: List<String>, newState: String)
 }

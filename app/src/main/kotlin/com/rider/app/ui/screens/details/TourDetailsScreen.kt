@@ -88,7 +88,7 @@ fun TourDetailsScreen(
   }
   val pagerState = rememberPagerState(initialPage = startIdx, pageCount = { tours.size })
   val currentTour = tours[pagerState.currentPage.coerceIn(0, tours.lastIndex)]
-  val isReadOnly = currentTour.status == TourStatus.COMPLETED || currentTour.status == TourStatus.CANCELLED
+  val isReadOnly = TourLifecycleRules.isReadOnly(currentTour.status)
 
   var isWorkbenchMode by remember { mutableStateOf(false) }
   var workbenchTabIdx by remember { mutableIntStateOf(0) }
@@ -185,6 +185,7 @@ fun TourDetailsScreen(
         )
       } else {
         WorkbenchView(
+          repository = repository,
           tour = tour,
           isReadOnly = tourReadOnly,
           tabs = workbenchTabs,
@@ -217,9 +218,23 @@ fun TourDetailsScreen(
     )
   }
   if (showLedgerModal) {
+    val currentUser by repository.currentUser.collectAsState()
+    val activeGroup by repository.activeGroup.collectAsState()
+    val isGroupAdmin = GroupPermissions.canManageGroupContent(currentUser, activeGroup) || currentUser?.role == UserRole.ADMIN
     TourLedgerSheet(
       tour = currentTour,
       isReadOnly = isReadOnly,
+      viewerId = currentUser?.id,
+      isGroupAdmin = isGroupAdmin,
+      onSetParticipantDue = { memberId, memberName, amountDueInr, isWaived ->
+        scope.launch { repository.setParticipantDue(currentTour.id, memberId, memberName, amountDueInr, isWaived) }
+      },
+      onRecordManualPayment = { memberId, memberName, amountInr, dateIso, method, notes ->
+        scope.launch { repository.recordManualPayment(currentTour.id, memberId, memberName, amountInr, dateIso, method, notes) }
+      },
+      onVoidManualPayment = { paymentId, reason ->
+        scope.launch { repository.voidManualPayment(currentTour.id, paymentId, reason) }
+      },
       onAddTransaction = { tx ->
         scope.launch {
           if (tx.syncToPersonalExpense) repository.syncPersonalExpenseFromLedger(currentTour.id, tx)
@@ -525,6 +540,7 @@ private fun QuickActionBtn(label: String, icon: androidx.compose.ui.graphics.vec
 
 @Composable
 private fun WorkbenchView(
+  repository: RiderRepository,
   tour: Tour,
   isReadOnly: Boolean,
   tabs: List<String>,
@@ -534,8 +550,13 @@ private fun WorkbenchView(
   onOpenDirections: (Double, Double, String) -> Unit,
 ) {
   val context = LocalContext.current
+  val users by repository.users.collectAsState()
+  val currentUser by repository.currentUser.collectAsState()
+  val scope = rememberCoroutineScope()
   var selectedItineraryDay by remember(tour.id) { mutableIntStateOf(1) }
   var selectedPackingFilter by remember { mutableStateOf("All") }
+  var memberError by remember(tour.id) { mutableStateOf<String?>(null) }
+  var showAddMemberPicker by remember { mutableStateOf(false) }
 
   Column(modifier = Modifier.fillMaxSize()) {
     LazyRow(
@@ -864,19 +885,79 @@ private fun WorkbenchView(
           val poolTotal = tour.members.sumOf { it.initialFundContributionInr }
           item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(0.45f))) {
-              Text("Initial Group Pool Committed: ${formatInr(poolTotal)} across ${tour.members.size} members", modifier = Modifier.padding(12.dp), fontWeight = FontWeight.Bold)
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text("Enrolled: ${tour.members.size} / ${tour.capacity} riders", fontWeight = FontWeight.Bold)
+                  Text("Initial Pool: ${formatInr(poolTotal)}", style = MaterialTheme.typography.bodySmall)
+                }
+                if (!isReadOnly) {
+                  FilledTonalButton(onClick = { showAddMemberPicker = !showAddMemberPicker; memberError = null }) {
+                    Text(if (showAddMemberPicker) "Done" else "+ Add Member")
+                  }
+                }
+              }
+            }
+          }
+          memberError?.let { err ->
+            item {
+              Text(err, color = RiderCrimson, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+            }
+          }
+          if (showAddMemberPicker && !isReadOnly) {
+            item {
+              LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(users, key = { it.id }) { candidate ->
+                  val alreadyIn = tour.members.any { it.id == candidate.id }
+                  AssistChip(
+                    onClick = {
+                      scope.launch {
+                        val res = repository.addParticipantToTour(tour.id, candidate)
+                        res.onSuccess {
+                          memberError = null
+                          showAddMemberPicker = false
+                        }.onFailure { memberError = it.message }
+                      }
+                    },
+                    label = { Text(if (alreadyIn) "${candidate.name} (In)" else "+ ${candidate.name}") },
+                  )
+                }
+              }
             }
           }
           items(tour.members, key = { it.id }) { m ->
+            val acceptColor = when (m.acceptanceStatus) {
+              ParticipantAcceptanceStatus.ACCEPTED -> RiderEmerald
+              ParticipantAcceptanceStatus.INVITED -> RiderAmber
+              ParticipantAcceptanceStatus.DECLINED -> RiderCrimson
+            }
             OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-              Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column {
-                  Text("${m.name} [${m.role.displayName}]", fontWeight = FontWeight.Bold)
-                  Text("Pool: ${formatInr(m.initialFundContributionInr)} • ${m.phone}", style = MaterialTheme.typography.bodySmall)
+              Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text("${m.name} [${m.role.displayName}]", fontWeight = FontWeight.Bold)
+                    Text("Pool: ${formatInr(m.initialFundContributionInr)} • ${m.phone}", style = MaterialTheme.typography.bodySmall)
+                  }
+                  BadgeChip(m.acceptanceStatus.label, acceptColor.copy(alpha = 0.16f), acceptColor)
                 }
-                TextButton(onClick = {
-                  ShareIntents.shareFormattedToWhatsApp(context, "Live Link for ${m.name}: https://rider.app/live/${tour.cloudShare.shareId}?member=${m.liveLinkToken}")
-                }) { Text("Share Link") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  TextButton(onClick = {
+                    ShareIntents.shareFormattedToWhatsApp(context, "Live Link for ${m.name}: https://rider.app/live/${tour.cloudShare.shareId}?member=${m.liveLinkToken}")
+                  }) { Text("Share Link") }
+                  if (!isReadOnly && currentUser?.id == m.id && m.acceptanceStatus != ParticipantAcceptanceStatus.ACCEPTED) {
+                    FilledTonalButton(onClick = {
+                      scope.launch { repository.respondToTourInvite(tour.id, m.id, ParticipantAcceptanceStatus.ACCEPTED) }
+                    }) { Text("Accept") }
+                  }
+                  if (!isReadOnly && currentUser?.id == m.id && m.acceptanceStatus != ParticipantAcceptanceStatus.DECLINED) {
+                    OutlinedButton(onClick = {
+                      scope.launch { repository.respondToTourInvite(tour.id, m.id, ParticipantAcceptanceStatus.DECLINED) }
+                    }) { Text("Decline") }
+                  }
+                }
               }
             }
           }

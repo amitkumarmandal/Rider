@@ -40,10 +40,21 @@ enum class TourListCategory(val displayName: String) {
 
 @Serializable
 enum class TourStatus(val displayName: String) {
+  DRAFT("Draft"),
+  REGISTERED("Registered"),
   PLANNING("Planning"),
-  ACTIVE("Active"),
+  READY("Ready"),
+  ACTIVE("Active Ride"),
   COMPLETED("Completed"),
+  CLOSED("Closed"),
   CANCELLED("Cancelled"),
+}
+
+@Serializable
+enum class ParticipantAcceptanceStatus(val label: String) {
+  INVITED("Invited"),
+  ACCEPTED("Accepted"),
+  DECLINED("Declined"),
 }
 
 @Serializable
@@ -178,7 +189,62 @@ data class TourMember(
   val insurancePolicyNo: String = "",
   val insuranceExpiryIso: String = "",
   val pucExpiryIso: String = "",
+  val acceptanceStatus: ParticipantAcceptanceStatus = ParticipantAcceptanceStatus.ACCEPTED,
+  val isLocationOptedIn: Boolean = false,
 )
+
+object LiveRideTelemetryRules {
+  const val STALE_THRESHOLD_MS = 60_000L
+
+  fun isBeaconStale(
+    updatedAtEpochMs: Long,
+    nowEpochMs: Long = System.currentTimeMillis(),
+  ): Boolean {
+    if (updatedAtEpochMs <= 0L) return true
+    return (nowEpochMs - updatedAtEpochMs) > STALE_THRESHOLD_MS
+  }
+
+  fun filterOptedInParticipantBeacons(
+    tour: Tour,
+    beacons: List<LiveRiderBeacon>,
+  ): List<LiveRiderBeacon> {
+    if (TourLifecycleRules.isReadOnly(tour.status)) return emptyList()
+    val eligibleIds = tour.members
+      .filter { it.isLocationOptedIn && it.acceptanceStatus != ParticipantAcceptanceStatus.DECLINED }
+      .map { it.id }
+      .toSet()
+    return beacons.filter { it.memberId in eligibleIds }
+  }
+}
+
+object TourLifecycleRules {
+  fun isReadOnly(status: TourStatus): Boolean =
+    status == TourStatus.COMPLETED || status == TourStatus.CLOSED || status == TourStatus.CANCELLED
+
+  fun canAddParticipant(tour: Tour, userId: String): Result<Unit> {
+    if (isReadOnly(tour.status)) {
+      return Result.failure(IllegalStateException("Cannot add participants to a ${tour.status.displayName} tour."))
+    }
+    if (tour.members.any { it.id == userId }) {
+      return Result.failure(IllegalStateException("Member is already enrolled in this tour."))
+    }
+    if (tour.members.size >= tour.capacity) {
+      return Result.failure(IllegalStateException("Tour capacity (${tour.capacity}) is full."))
+    }
+    return Result.success(Unit)
+  }
+
+  fun addParticipant(tour: Tour, member: TourMember): Result<Tour> {
+    canAddParticipant(tour, member.id).onFailure { return Result.failure(it) }
+    return Result.success(tour.copy(members = tour.members + member))
+  }
+
+  fun updateParticipantAcceptance(tour: Tour, memberId: String, status: ParticipantAcceptanceStatus): Tour {
+    return tour.copy(
+      members = tour.members.map { if (it.id == memberId) it.copy(acceptanceStatus = status) else it },
+    )
+  }
+}
 
 @Serializable
 data class BikeAssignment(
@@ -393,6 +459,8 @@ data class Tour(
   val tickets: List<TicketBooking> = emptyList(),
   val packingList: List<PackingItem> = emptyList(),
   val ledger: List<LedgerTransaction> = emptyList(),
+  val participantDues: List<ParticipantDueConfig> = emptyList(),
+  val manualPayments: List<ManualPaymentRecord> = emptyList(),
   val cloudShare: CloudShareConfig = CloudShareConfig(),
   val isDeleted: Boolean = false,
   val deletedAtEpochMs: Long? = null,

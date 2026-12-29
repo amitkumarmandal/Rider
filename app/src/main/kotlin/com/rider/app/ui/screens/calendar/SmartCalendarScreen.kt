@@ -118,6 +118,7 @@ import com.rider.app.ui.theme.RiderSpacing
 import com.rider.app.ui.theme.SecondaryViolet
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.Month
 import java.time.YearMonth
@@ -141,6 +142,7 @@ fun SmartCalendarScreen(
   repository: RiderRepository,
   onPlanTourFromWindow: (origin: String, destination: String, startIso: String, endIso: String) -> Unit,
   onOpenTourDetails: (String) -> Unit = {},
+  onProposePollFromWindow: ((origin: String, destination: String, startIso: String, endIso: String) -> Unit)? = null,
 ) {
   val holidays by repository.holidays.collectAsState()
   val tours by repository.tours.collectAsState()
@@ -161,6 +163,7 @@ fun SmartCalendarScreen(
 
   var selectedRegion by remember { mutableStateOf("IN-WB") }
   var schedule by remember { mutableStateOf(WorkSchedule.FIVE_DAY) }
+  var customOffDays by remember { mutableStateOf(setOf(DayOfWeek.SUNDAY)) }
   val departureCity = remember(selectedRegion) {
     when (selectedRegion) {
       "IN-WB", "IN-ALL" -> "Kolkata"
@@ -214,7 +217,7 @@ fun SmartCalendarScreen(
     map
   }
 
-  val smartWindows = remember(holidays, selectedRegion, schedule, departureCity, activeYear) {
+  val smartWindows = remember(holidays, selectedRegion, schedule, customOffDays, departureCity, activeYear) {
     SmartCalendarEngine.findSmartWindows(
       holidays = holidays,
       regionCode = selectedRegion,
@@ -222,6 +225,7 @@ fun SmartCalendarScreen(
       paidLeaveQuota = 2,
       departureCity = departureCity,
       year = activeYear,
+      customOffDays = customOffDays,
     )
   }
 
@@ -553,6 +557,7 @@ fun SmartCalendarScreen(
                   today = today,
                   selectedDate = selectedDate,
                   schedule = schedule,
+                  customOffDays = customOffDays,
                   holidaysByDate = holidaysByDate,
                   bridgeLeaveDates = bridgeLeaveDates,
                   toursByDate = toursByDate,
@@ -585,7 +590,7 @@ fun SmartCalendarScreen(
         val dateHolidays = holidaysByDate[selectedDate].orEmpty()
         val dateTours = toursByDate[selectedDate].orEmpty().distinctBy { it.id }
         val isBridgeDay = bridgeLeaveDates.contains(selectedDate)
-        val isOffDay = SmartCalendarEngine.isScheduledOffDay(selectedDate, schedule)
+        val isOffDay = SmartCalendarEngine.isScheduledOffDay(selectedDate, schedule, customOffDays)
         val dateFormatter = remember { DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.ENGLISH) }
         val matchingWindow = remember(smartWindows, selectedDate) {
           smartWindows.firstOrNull { win ->
@@ -812,6 +817,7 @@ fun SmartCalendarScreen(
             window = win,
             departureCity = departureCity,
             schedule = schedule,
+            customOffDays = customOffDays,
             holidaysByDate = holidaysByDate,
             selectedDestinationCity = selectedDestinations[win.id]
               ?: win.recommendedDestinations.firstOrNull()?.city
@@ -819,6 +825,9 @@ fun SmartCalendarScreen(
             onDestinationSelected = { city -> selectedDestinations[win.id] = city },
             onPlanTour = { dest ->
               onPlanTourFromWindow(departureCity, dest, win.startDateIso, win.endDateIso)
+            },
+            onProposePoll = onProposePollFromWindow?.let { cb ->
+              { dest -> cb(departureCity, dest, win.startDateIso, win.endDateIso) }
             },
           )
         }
@@ -986,10 +995,18 @@ fun SmartCalendarScreen(
       regions = regions,
       initialRegion = selectedRegion,
       initialSchedule = schedule,
+      initialCustomOffDays = customOffDays,
+      onAddOfficeOverride = { name, dateIso, regCode ->
+        val regLabel = regions.firstOrNull { it.first == regCode }?.second ?: regCode
+        scope.launch {
+          repository.addOfficeOverrideHoliday(name, dateIso, regCode, regLabel)
+        }
+      },
       onDismiss = { showSettingsDialog = false },
-      onApply = { reg, sched ->
+      onApply = { reg, sched, offDays ->
         selectedRegion = reg
         schedule = sched
+        customOffDays = offDays
         showSettingsDialog = false
         triggerAnalyzePulse()
       },
@@ -1011,6 +1028,7 @@ private fun MonthCalendarGrid(
   today: LocalDate,
   selectedDate: LocalDate,
   schedule: WorkSchedule,
+  customOffDays: Set<DayOfWeek>,
   holidaysByDate: Map<LocalDate, List<RegionalHoliday>>,
   bridgeLeaveDates: Set<LocalDate>,
   toursByDate: Map<LocalDate, List<Tour>>,
@@ -1038,7 +1056,7 @@ private fun MonthCalendarGrid(
             val isToday = date == today
             val isHoliday = holidaysByDate.containsKey(date)
             val isBridge = bridgeLeaveDates.contains(date)
-            val isOffDay = SmartCalendarEngine.isScheduledOffDay(date, schedule)
+            val isOffDay = SmartCalendarEngine.isScheduledOffDay(date, schedule, customOffDays)
             val hasTour = toursByDate.containsKey(date)
 
             val cellBg = when {
@@ -1146,10 +1164,12 @@ private fun TourSuggestionWindowCard(
   window: SmartWindow,
   departureCity: String,
   schedule: WorkSchedule,
+  customOffDays: Set<DayOfWeek>,
   holidaysByDate: Map<LocalDate, List<RegionalHoliday>>,
   selectedDestinationCity: String,
   onDestinationSelected: (String) -> Unit,
   onPlanTour: (String) -> Unit,
+  onProposePoll: ((String) -> Unit)? = null,
 ) {
   val isBridge = window.type == WindowType.BRIDGE_DAY
   val shortDateFmt = remember { DateTimeFormatter.ofPattern("dd MMM", Locale.ENGLISH) }
@@ -1179,7 +1199,7 @@ private fun TourSuggestionWindowCard(
             description = "Apply 1 Paid Leave",
             role = CalendarDayRole.LEAVE,
           )
-          SmartCalendarEngine.isScheduledOffDay(d, schedule) -> DayScheduleEntry(
+          SmartCalendarEngine.isScheduledOffDay(d, schedule, customOffDays) -> DayScheduleEntry(
             date = d,
             dayLabel = d.format(dayRowFmt),
             badgeText = "WEEKEND",
@@ -1530,16 +1550,28 @@ private fun TourSuggestionWindowCard(
           )
         }
 
-        Button(
-          onClick = { onPlanTour(selectedDestinationCity) },
-          colors = ButtonDefaults.buttonColors(containerColor = PrimaryIndigo, contentColor = Color.White),
-          shape = RoundedCornerShape(10.dp),
-          contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-          modifier = Modifier.height(34.dp),
-        ) {
-          Icon(Icons.Default.FlightTakeoff, null, modifier = Modifier.size(15.dp))
-          Spacer(Modifier.width(5.dp))
-          Text("Plan Tour →", fontSize = 12.sp, fontWeight = FontWeight.Bold, softWrap = false)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+          if (onProposePoll != null) {
+            androidx.compose.material3.OutlinedButton(
+              onClick = { onProposePoll(selectedDestinationCity) },
+              shape = RoundedCornerShape(10.dp),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+              modifier = Modifier.height(34.dp),
+            ) {
+              Text("Propose Poll", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, softWrap = false)
+            }
+          }
+          Button(
+            onClick = { onPlanTour(selectedDestinationCity) },
+            colors = ButtonDefaults.buttonColors(containerColor = PrimaryIndigo, contentColor = Color.White),
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            modifier = Modifier.height(34.dp),
+          ) {
+            Icon(Icons.Default.FlightTakeoff, null, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(5.dp))
+            Text("Plan Tour →", fontSize = 12.sp, fontWeight = FontWeight.Bold, softWrap = false)
+          }
         }
       }
     }
@@ -1552,11 +1584,17 @@ private fun CalendarSettingsDialog(
   regions: List<Pair<String, String>>,
   initialRegion: String,
   initialSchedule: WorkSchedule,
+  initialCustomOffDays: Set<DayOfWeek>,
+  onAddOfficeOverride: (name: String, dateIso: String, regionCode: String) -> Unit,
   onDismiss: () -> Unit,
-  onApply: (regionCode: String, schedule: WorkSchedule) -> Unit,
+  onApply: (regionCode: String, schedule: WorkSchedule, customOffDays: Set<DayOfWeek>) -> Unit,
 ) {
   var regionCode by remember { mutableStateOf(initialRegion) }
   var workSchedule by remember { mutableStateOf(initialSchedule) }
+  var customOffs by remember { mutableStateOf(initialCustomOffDays) }
+  var overrideName by remember { mutableStateOf("") }
+  var overrideDate by remember { mutableStateOf(LocalDate.now().plusDays(14).toString()) }
+  var overrideStatus by remember { mutableStateOf<String?>(null) }
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -1580,7 +1618,7 @@ private fun CalendarSettingsDialog(
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          Text("Location & Holiday Region", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+          Text("Location & Holiday Region (India)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
           FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1596,7 +1634,7 @@ private fun CalendarSettingsDialog(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          Text("Office Work Schedule", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+          Text("Office Weekly Off Preset", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
           FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1609,12 +1647,64 @@ private fun CalendarSettingsDialog(
               )
             }
           }
+          if (workSchedule == WorkSchedule.CUSTOM) {
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              DayOfWeek.entries.forEach { dow ->
+                val checked = dow in customOffs
+                FilterChip(
+                  selected = checked,
+                  onClick = {
+                    customOffs = if (checked && customOffs.size > 1) customOffs - dow else customOffs + dow
+                  },
+                  label = { Text(dow.getDisplayName(TextStyle.SHORT, Locale.ENGLISH), fontSize = 10.5.sp) },
+                )
+              }
+            }
+          }
+        }
+
+        RiderDivider()
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text("Office Holiday Override", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+          androidx.compose.material3.OutlinedTextField(
+            value = overrideName,
+            onValueChange = { overrideName = it; overrideStatus = null },
+            label = { Text("Holiday Name") },
+            placeholder = { Text("e.g. Company Foundation Day") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+          )
+          androidx.compose.material3.OutlinedTextField(
+            value = overrideDate,
+            onValueChange = { overrideDate = it; overrideStatus = null },
+            label = { Text("Date (yyyy-MM-dd)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+          )
+          overrideStatus?.let {
+            Text(it, fontSize = 11.sp, color = RiderEmerald, fontWeight = FontWeight.SemiBold)
+          }
+          androidx.compose.material3.OutlinedButton(
+            onClick = {
+              if (overrideName.isNotBlank() && overrideDate.trim().length == 10) {
+                onAddOfficeOverride(overrideName, overrideDate, regionCode)
+                overrideStatus = "Added '$overrideName' on $overrideDate"
+                overrideName = ""
+              }
+            },
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text("+ Add Office Holiday Override")
+          }
         }
       }
     },
     confirmButton = {
       Button(
-        onClick = { onApply(regionCode, workSchedule) },
+        onClick = { onApply(regionCode, workSchedule, customOffs) },
         colors = ButtonDefaults.buttonColors(containerColor = PrimaryIndigo),
       ) {
         Text("Apply & Scan")

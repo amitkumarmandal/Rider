@@ -57,6 +57,7 @@ fun TourListScreen(
 ) {
   val context = LocalContext.current
   val tours by repository.tours.collectAsState()
+  val currentUser by repository.currentUser.collectAsState()
   val scope = rememberCoroutineScope()
   val screenWidthDp = LocalConfiguration.current.screenWidthDp
   val columnCount = if (screenWidthDp >= 640) 2 else 1
@@ -64,6 +65,7 @@ fun TourListScreen(
   var searchQuery by remember { mutableStateOf("") }
   var lifecycleFilter by remember { mutableStateOf<TourStatus?>(null) }
   var categoryFilter by remember { mutableStateOf(TourListCategory.ALL) }
+  var onlyMyTours by remember { mutableStateOf(false) }
   var isRefreshing by remember { mutableStateOf(false) }
   var deleteTarget by remember { mutableStateOf<Tour?>(null) }
   var shareTextTarget by remember { mutableStateOf<Tour?>(null) }
@@ -73,7 +75,7 @@ fun TourListScreen(
   val completedCount = tours.count { it.status == TourStatus.COMPLETED }
   val cancelledCount = tours.count { it.status == TourStatus.CANCELLED }
 
-  val filteredTours = remember(tours, searchQuery, lifecycleFilter, categoryFilter) {
+  val filteredTours = remember(tours, searchQuery, lifecycleFilter, categoryFilter, onlyMyTours, currentUser) {
     tours.filter { tour ->
       val matchesQuery =
         searchQuery.isBlank() ||
@@ -82,7 +84,8 @@ fun TourListScreen(
           tour.origin.contains(searchQuery, ignoreCase = true)
       val matchesStatus = lifecycleFilter == null || tour.status == lifecycleFilter
       val matchesCat = tour.matchesListCategory(categoryFilter)
-      matchesQuery && matchesStatus && matchesCat
+      val matchesMine = !onlyMyTours || (currentUser != null && tour.members.any { it.id == currentUser?.id })
+      matchesQuery && matchesStatus && matchesCat && matchesMine
     }
   }
 
@@ -178,6 +181,12 @@ fun TourListScreen(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
+          TourCategoryChip(
+            label = "My Tours",
+            icon = Icons.Default.Person,
+            selected = onlyMyTours,
+            onClick = { onlyMyTours = !onlyMyTours },
+          )
           TourCategoryChip(
             label = "All",
             icon = Icons.Default.GridView,

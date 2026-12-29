@@ -4,9 +4,11 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 enum class WorkSchedule(val label: String) {
-  FIVE_DAY("5-Day (Sat & Sun Off)"),
-  SIX_DAY("6-Day (Sun Off)"),
-  ALT_SATURDAY("Alt Saturday (2nd & 4th Off)"),
+  FIVE_DAY("Sat + Sun Off"),
+  SIX_DAY("Sun Only Off"),
+  ALT_SATURDAY("2nd/4th Sat + Sun"),
+  ODD_SATURDAY("1st/3rd Sat + Sun"),
+  CUSTOM("Custom Off Days"),
 }
 
 @Serializable

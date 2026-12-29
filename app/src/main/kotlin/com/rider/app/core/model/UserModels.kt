@@ -23,6 +23,7 @@ data class RiderUser(
   val email: String,
   val phone: String,
   val role: UserRole = UserRole.MEMBER,
+  val isSuperAdmin: Boolean = false,
   val status: RegistrationStatus = RegistrationStatus.APPROVED,
   val homeCity: String = "Pune",
   val defaultBikeModel: String = "",

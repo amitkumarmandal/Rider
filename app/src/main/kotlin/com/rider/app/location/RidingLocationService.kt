@@ -29,9 +29,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 
 data class SelfTelemetry(
   val isTracking: Boolean = false,
-  val isSharingGps: Boolean = true,
-  val lat: Double = 18.5204,
-  val lng: Double = 73.8567,
+  val isSharingGps: Boolean = false,
+  val lat: Double = 22.5726,
+  val lng: Double = 88.3639,
   val speedKmh: Float = 0f,
   val headingDeg: Float = 0f,
   val accuracyMeters: Float = 10f,
@@ -77,8 +77,8 @@ class RidingLocationService : Service() {
     startForeground(NOTIFICATION_ID, buildNotification(tourTitle))
     _telemetry.value = _telemetry.value.copy(isTracking = true)
 
-    val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 4000L)
-      .setMinUpdateIntervalMillis(2000L)
+    val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 12_000L)
+      .setMinUpdateIntervalMillis(10_000L)
       .build()
     runCatching {
       fusedClient.requestLocationUpdates(req, locationCallback, Looper.getMainLooper())
@@ -134,6 +134,7 @@ class RidingLocationService : Service() {
     }
 
     fun stop(context: Context) {
+      _telemetry.value = _telemetry.value.copy(isTracking = false, isSharingGps = false)
       context.stopService(Intent(context, RidingLocationService::class.java))
     }
 

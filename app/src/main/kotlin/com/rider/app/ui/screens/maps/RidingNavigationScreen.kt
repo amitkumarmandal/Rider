@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.rider.app.core.model.ConnectionTier
 import com.rider.app.core.model.LiveRiderBeacon
+import com.rider.app.core.model.TourLifecycleRules
 import com.rider.app.core.platform.ShareIntents
 import com.rider.app.data.RiderRepository
 import com.rider.app.location.RidingLocationService
@@ -30,6 +31,7 @@ import com.rider.app.ui.theme.RiderCrimson
 import com.rider.app.ui.theme.RiderEmerald
 import com.rider.app.ui.theme.RiderTeal
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,18 +50,27 @@ fun RidingNavigationScreen(
     return
   }
 
+  val currentUser by repository.currentUser.collectAsState()
+  val scope = rememberCoroutineScope()
+  var permissionDenied by remember { mutableStateOf(false) }
+
+  val selfMember = tour.members.firstOrNull { it.id == currentUser?.id }
+  val isOptedIn = selfMember?.isLocationOptedIn == true || telemetry.isSharingGps
+
   val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
-    if (res[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
+    if (res[Manifest.permission.ACCESS_FINE_LOCATION] == true || res[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
+      permissionDenied = false
+      RidingLocationService.setShareGps(true)
       RidingLocationService.start(context, tour.title)
+    } else {
+      permissionDenied = true
+      RidingLocationService.stop(context)
     }
   }
 
-  LaunchedEffect(tour.id) {
-    val fineGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-    if (fineGranted) {
-      RidingLocationService.start(context, tour.title)
-    } else {
-      permLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+  LaunchedEffect(tour.id, tour.status, isOptedIn) {
+    if (TourLifecycleRules.isReadOnly(tour.status) || !isOptedIn) {
+      RidingLocationService.stop(context)
     }
   }
 
@@ -161,6 +172,51 @@ fun RidingNavigationScreen(
               ) { Text("End Ride") }
             }
           }
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            BadgeChip(
+              label = if (isOptedIn) "Sharing GPS (12s)" else "GPS Off • Opt-in Required",
+              containerColor = if (isOptedIn) RiderEmerald.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.16f),
+              contentColor = Color.White,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              TextButton(
+                onClick = { ShareIntents.openGoogleMapsDirections(context, tour.destinationLat, tour.destinationLng, tour.destination, tour.transitMode) },
+                colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+              ) { Text("Maps Nav") }
+              TextButton(
+                onClick = {
+                  val next = !isOptedIn
+                  val memberId = currentUser?.id
+                  if (memberId != null) {
+                    scope.launch { repository.setLocationOptIn(tour.id, memberId, next) }
+                  }
+                  if (next) {
+                    val fineGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    if (fineGranted) {
+                      RidingLocationService.setShareGps(true)
+                      RidingLocationService.start(context, tour.title)
+                    } else {
+                      permLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                    }
+                  } else {
+                    RidingLocationService.stop(context)
+                  }
+                },
+                colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+              ) { Text(if (isOptedIn) "Stop GPS" else "Share GPS") }
+            }
+          }
+          if (permissionDenied) {
+            Text(
+              "Location permission denied. Enable location access to share live ride telemetry.",
+              color = Color(0xFFFDE68A),
+              style = MaterialTheme.typography.labelSmall,
+            )
+          }
         }
       }
     },
@@ -255,11 +311,16 @@ fun RidingNavigationScreen(
           LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(beacons, key = { it.memberId }) { b: LiveRiderBeacon ->
               val member = tour.members.firstOrNull { it.id == b.memberId }
+              val isStale = com.rider.app.core.model.LiveRideTelemetryRules.isBeaconStale(b.updatedAtEpochMs)
               OutlinedCard(shape = RoundedCornerShape(14.dp), modifier = Modifier.width(235.dp)) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(b.memberName, fontWeight = FontWeight.Bold)
-                    BadgeChip("${b.tier.label} • ${b.source}", RiderTeal.copy(0.16f), RiderTeal)
+                    BadgeChip(
+                      label = if (isStale) "Stale >60s" else "${b.tier.label} • ${b.source}",
+                      containerColor = if (isStale) RiderAmber.copy(0.2f) else RiderTeal.copy(0.16f),
+                      contentColor = if (isStale) RiderAmber else RiderTeal,
+                    )
                   }
                   Text("${b.speedKmh.toInt()} km/h • +${"%.1f".format(b.distanceFromLeaderKm)} km • 🔋${b.batteryPercent}%", style = MaterialTheme.typography.labelSmall)
                   Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

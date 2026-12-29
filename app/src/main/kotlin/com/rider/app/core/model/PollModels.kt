@@ -60,9 +60,49 @@ data class TourPoll(
   val voteMode: PollVoteMode = PollVoteMode.TOUR_CHOICE,
   val deadlineIso: String,
   val isClosed: Boolean = false,
+  val allowMultipleChoices: Boolean = false,
+  val allowVoteChanges: Boolean = true,
+  val groupId: String = "grp_kolkata",
   val convertedTourId: String? = null,
   val options: List<PollTourOption>,
   val votes: List<PollVote> = emptyList(),
   val comments: List<PollComment> = emptyList(),
   val createdAtEpochMs: Long,
 )
+
+object PollRules {
+  fun validateAndRecordVote(
+    poll: TourPoll,
+    userId: String,
+    userName: String,
+    selectedOptionIds: List<String>,
+    response: VoteResponse,
+    note: String,
+    nowEpochMs: Long = System.currentTimeMillis(),
+  ): Result<TourPoll> {
+    if (poll.isClosed) {
+      return Result.failure(IllegalStateException("This poll is closed."))
+    }
+    val distinctSelected = selectedOptionIds.distinct()
+    if (poll.options.isNotEmpty() && distinctSelected.isEmpty()) {
+      return Result.failure(IllegalArgumentException("Select at least one tour option."))
+    }
+    if (!poll.allowMultipleChoices && distinctSelected.size > 1) {
+      return Result.failure(IllegalArgumentException("Single-choice poll allows only 1 option."))
+    }
+    val alreadyVoted = poll.votes.any { it.userId == userId }
+    if (alreadyVoted && !poll.allowVoteChanges) {
+      return Result.failure(IllegalStateException("Vote changes are locked for this poll."))
+    }
+    val newVote = PollVote(
+      userId = userId,
+      userName = userName,
+      selectedOptionIds = distinctSelected,
+      response = response,
+      note = note.trim(),
+      updatedAtEpochMs = nowEpochMs,
+    )
+    val updatedVotes = poll.votes.filterNot { it.userId == userId } + newVote
+    return Result.success(poll.copy(votes = updatedVotes))
+  }
+}

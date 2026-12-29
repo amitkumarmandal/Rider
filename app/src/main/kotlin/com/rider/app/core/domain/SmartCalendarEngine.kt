@@ -14,7 +14,11 @@ import java.time.temporal.ChronoUnit
 object SmartCalendarEngine {
   private val shortDateFmt = DateTimeFormatter.ofPattern("dd MMM")
 
-  fun isScheduledOffDay(date: LocalDate, schedule: WorkSchedule): Boolean {
+  fun isScheduledOffDay(
+    date: LocalDate,
+    schedule: WorkSchedule,
+    customOffDays: Set<DayOfWeek> = emptySet(),
+  ): Boolean {
     return when (schedule) {
       WorkSchedule.FIVE_DAY ->
         date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY
@@ -25,12 +29,19 @@ object SmartCalendarEngine {
         val weekOfMonth = ((date.dayOfMonth - 1) / 7) + 1
         weekOfMonth == 2 || weekOfMonth == 4
       }
+      WorkSchedule.ODD_SATURDAY -> {
+        if (date.dayOfWeek == DayOfWeek.SUNDAY) return true
+        if (date.dayOfWeek != DayOfWeek.SATURDAY) return false
+        val weekOfMonth = ((date.dayOfMonth - 1) / 7) + 1
+        weekOfMonth == 1 || weekOfMonth == 3
+      }
+      WorkSchedule.CUSTOM -> date.dayOfWeek in customOffDays
     }
   }
 
   /**
-   * Scans [year] (or a 12-month horizon from [startMonthDate]) for LONG_WEEKEND and BRIDGE_DAY
-   * opportunities given [holidays], [schedule], [paidLeaveQuota], and [departureCity].
+   * Scans [year] for LONG_WEEKEND and BRIDGE_DAY opportunities given [holidays],
+   * [officeOverrideHolidays], [schedule], [customOffDays], [paidLeaveQuota], and [departureCity].
    */
   fun findSmartWindows(
     holidays: List<RegionalHoliday>,
@@ -39,9 +50,13 @@ object SmartCalendarEngine {
     paidLeaveQuota: Int,
     departureCity: String,
     year: Int,
+    customOffDays: Set<DayOfWeek> = emptySet(),
+    officeOverrideHolidays: List<RegionalHoliday> = emptyList(),
   ): List<SmartWindow> {
     val regionHolidays =
-      holidays.filter { it.regionCode == "IN-ALL" || it.regionCode == regionCode }
+      (holidays + officeOverrideHolidays)
+        .filter { it.regionCode == "IN-ALL" || it.regionCode == regionCode }
+        .distinctBy { it.dateIso to it.name }
     val holidayByDate =
       regionHolidays.mapNotNull { h ->
         runCatching { LocalDate.parse(h.dateIso) to h }.getOrNull()
@@ -52,7 +67,7 @@ object SmartCalendarEngine {
     val totalDaysInYear = ChronoUnit.DAYS.between(start, end).toInt() + 1
 
     fun isFreeDay(d: LocalDate): Boolean =
-      isScheduledOffDay(d, schedule) || holidayByDate.containsKey(d)
+      isScheduledOffDay(d, schedule, customOffDays) || holidayByDate.containsKey(d)
 
     val discovered = mutableListOf<SmartWindow>()
     val seenRanges = mutableSetOf<Pair<LocalDate, LocalDate>>()

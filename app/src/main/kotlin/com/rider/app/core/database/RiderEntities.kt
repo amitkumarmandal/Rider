@@ -106,3 +106,20 @@ data class SyncOutboxEntity(
   val syncState: String, // "LOCAL_ONLY" | "PENDING_FIREBASE" | "SYNCED"
   val updatedAtEpochMs: Long,
 )
+
+@Entity(
+  tableName = "chat_messages",
+  indices = [Index(value = ["roomId"])],
+)
+data class ChatMessageEntity(
+  @PrimaryKey val id: String,
+  val roomId: String,
+  val createdAtEpochMs: Long,
+  val payloadJson: String,
+)
+
+@Entity(tableName = "app_config_blobs")
+data class AppConfigBlobEntity(
+  @PrimaryKey val id: String,
+  val payloadJson: String,
+)
