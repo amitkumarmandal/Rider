@@ -52,7 +52,6 @@ import com.rider.app.ui.screens.details.TourDetailsScreen
 import com.rider.app.ui.screens.maps.RidingNavigationScreen
 import com.rider.app.ui.screens.maps.TourMapScreen
 import com.rider.app.ui.screens.media.MediaHubScreen
-import com.rider.app.ui.screens.settings.AppSettingsScreen
 import com.rider.app.ui.screens.tours.TourListScreen
 import com.rider.app.ui.screens.voting.CreatePollScreen
 import com.rider.app.ui.screens.voting.VotingScreen
@@ -71,7 +70,6 @@ private enum class SideNavDestination(
   TOUR("Tour", "Tour", Icons.Default.TwoWheeler),
   CHAT("Chat", "Group Chat", Icons.Default.Forum),
   MEDIA("Media", "Media", Icons.Default.PhotoLibrary),
-  APP_SETTINGS("App Settings", "App Settings", Icons.Default.Settings),
   ADMIN_FIREBASE_CONFIG("Firebase Configuration", "Admin • Firebase Config", Icons.Default.CloudQueue),
   ADMIN_MEMBER_REGISTER("Member Register", "Admin • Member Register", Icons.Default.PersonAdd),
   ADMIN_CREATE_POLL("Create Poll", "Admin • Create Poll", Icons.Default.AddChart),
@@ -194,7 +192,6 @@ private fun LeftPanelShell(
   val tours by repository.tours.collectAsState()
   val polls by repository.polls.collectAsState()
   val dbStats by repository.localDbStats.collectAsState()
-  val appSettings by repository.appSettings.collectAsState()
   val groups by repository.groups.collectAsState()
   val activeGroup by repository.activeGroup.collectAsState()
   val effectiveRole = GroupPermissions.effectiveRole(currentUser, activeGroup)
@@ -243,9 +240,9 @@ private fun LeftPanelShell(
               .clip(CircleShape),
           )
           Column(modifier = Modifier.weight(1f)) {
-            Text(appSettings.appTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("Rider", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(
-              "${currentUser?.name ?: "Guest"} • ${appSettings.defaultHubCity}",
+              "${currentUser?.name ?: "Guest"} • ${activeGroup?.defaultLocation ?: currentUser?.homeCity ?: "Kolkata"}",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -307,12 +304,6 @@ private fun LeftPanelShell(
         icon = Icons.Default.PhotoLibrary,
         selected = activeDest == SideNavDestination.MEDIA,
         onClick = { navigateAndClose(SideNavDestination.MEDIA) },
-      )
-      SideDrawerItem(
-        label = "My Settings",
-        icon = Icons.Default.Settings,
-        selected = activeDest == SideNavDestination.APP_SETTINGS,
-        onClick = { navigateAndClose(SideNavDestination.APP_SETTINGS) },
       )
 
       Spacer(Modifier.height(RiderSpacing.xs))
@@ -491,7 +482,7 @@ private fun LeftPanelShell(
               Column {
                 Text(activeDest.topTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(
-                  "${activeGroup?.name ?: appSettings.appTitle} • ${effectiveRole.label}",
+                  "${activeGroup?.name ?: "Rider"} • ${effectiveRole.label}",
                   style = MaterialTheme.typography.labelSmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -607,7 +598,6 @@ private fun LeftPanelShell(
             initialTourId = mediaInitialTourId,
           )
           SideNavDestination.CHAT -> ChatScreen(repository = repository)
-          SideNavDestination.APP_SETTINGS -> AppSettingsScreen(repository = repository)
           SideNavDestination.ADMIN_FIREBASE_CONFIG -> GroupFirebaseConfigScreen(repository = repository)
           SideNavDestination.SUPER_ADMIN_GROUPS -> SuperAdminGroupsScreen(repository = repository, showAdministratorsFocus = false)
           SideNavDestination.SUPER_ADMIN_ADMINS -> SuperAdminGroupsScreen(repository = repository, showAdministratorsFocus = true)
