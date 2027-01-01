@@ -13,6 +13,7 @@ enum class UserRole {
 enum class RegistrationStatus {
   PENDING,
   APPROVED,
+  REJECTED,
   SUSPENDED,
 }
 
@@ -22,6 +23,9 @@ data class RiderUser(
   val name: String,
   val email: String,
   val phone: String,
+  val username: String = "",
+  val password: String = "",
+  val photoUrl: String = "",
   val role: UserRole = UserRole.MEMBER,
   val isSuperAdmin: Boolean = false,
   val status: RegistrationStatus = RegistrationStatus.APPROVED,
@@ -32,5 +36,8 @@ data class RiderUser(
   val emergencyContactPhone: String = "",
   val dlNumber: String = "",
   val dlExpiryIso: String = "",
+  val bloodGroup: String = "",
+  val decisionReason: String = "",
+  val decidedBy: String = "",
   val avatarColorHex: Long = 0xFF0E7490,
 )

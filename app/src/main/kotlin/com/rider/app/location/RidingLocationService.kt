@@ -30,14 +30,17 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 data class SelfTelemetry(
   val isTracking: Boolean = false,
   val isSharingGps: Boolean = false,
-  val lat: Double = 22.5726,
-  val lng: Double = 88.3639,
+  val lat: Double = 0.0,
+  val lng: Double = 0.0,
   val speedKmh: Float = 0f,
   val headingDeg: Float = 0f,
-  val accuracyMeters: Float = 10f,
-  val batteryPercent: Int = 88,
+  val accuracyMeters: Float = 0f,
+  val batteryPercent: Int = 0,
   val updatedAtEpochMs: Long = 0L,
-)
+) {
+  val hasRealFix: Boolean
+    get() = updatedAtEpochMs > 0L && (lat != 0.0 || lng != 0.0)
+}
 
 class RidingLocationService : Service() {
 
@@ -139,30 +142,43 @@ class RidingLocationService : Service() {
     }
 
     @SuppressLint("MissingPermission")
-    suspend fun detectCurrentCity(context: Context): String {
+    suspend fun getCurrentCoordinates(context: Context): Pair<Double, Double>? {
       return suspendCancellableCoroutine { cont ->
         val client = LocationServices.getFusedLocationProviderClient(context)
         client.lastLocation
           .addOnSuccessListener { loc ->
-            if (loc == null) {
-              if (cont.isActive) cont.resume("Pune")
+            if (loc != null) {
+              if (cont.isActive) cont.resume(loc.latitude to loc.longitude)
               return@addOnSuccessListener
             }
-            val nearest = TourPlanningEngine.cityCatalog.minByOrNull { city ->
-              TourPlanningEngine.haversineKm(loc.latitude, loc.longitude, city.lat, city.lng)
-            }
-            val geocoded = runCatching {
-              @Suppress("DEPRECATION")
-              val list = if (Build.VERSION.SDK_INT >= 33) null
-              else Geocoder(context, Locale.getDefault()).getFromLocation(loc.latitude, loc.longitude, 1)
-              list?.firstOrNull()?.locality
-            }.getOrNull()
-            if (cont.isActive) cont.resume(geocoded ?: nearest?.name ?: "Pune")
+            client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
+              .addOnSuccessListener { fresh ->
+                if (cont.isActive) cont.resume(fresh?.let { it.latitude to it.longitude })
+              }
+              .addOnFailureListener {
+                if (cont.isActive) cont.resume(null)
+              }
           }
           .addOnFailureListener {
-            if (cont.isActive) cont.resume("Pune")
+            if (cont.isActive) cont.resume(null)
           }
       }
+    }
+
+    @SuppressLint("MissingPermission")
+    suspend fun detectCurrentCity(context: Context): String {
+      val coords = getCurrentCoordinates(context) ?: return ""
+      val geocoded = runCatching {
+        @Suppress("DEPRECATION")
+        val list = if (Build.VERSION.SDK_INT >= 33) null
+        else Geocoder(context, Locale.getDefault()).getFromLocation(coords.first, coords.second, 1)
+        list?.firstOrNull()?.locality ?: list?.firstOrNull()?.subAdminArea
+      }.getOrNull()
+      if (!geocoded.isNullOrBlank()) return geocoded
+      val nearest = TourPlanningEngine.cityCatalog.minByOrNull { city ->
+        TourPlanningEngine.haversineKm(coords.first, coords.second, city.lat, city.lng)
+      }
+      return nearest?.name.orEmpty()
     }
   }
 }

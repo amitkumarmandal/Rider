@@ -1,15 +1,12 @@
 package com.rider.app.ui.screens.calendar
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,21 +43,18 @@ import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Today
+import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -77,23 +72,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import com.rider.app.core.domain.SmartCalendarEngine
 import com.rider.app.core.model.RegionalHoliday
 import com.rider.app.core.model.SmartWindow
@@ -104,18 +96,14 @@ import com.rider.app.data.RiderRepository
 import com.rider.app.ui.components.BadgeChip
 import com.rider.app.ui.components.RiderDivider
 import com.rider.app.ui.components.RiderEmptyState
-import com.rider.app.ui.components.RiderHairlineCard
 import com.rider.app.ui.components.formatInr
 import com.rider.app.ui.theme.AccentTeal
-import com.rider.app.ui.theme.ActionOrange
-import com.rider.app.ui.theme.PrimaryIndigo
+import com.rider.app.ui.theme.ChampagneGlassTokens
 import com.rider.app.ui.theme.RiderAmber
 import com.rider.app.ui.theme.RiderCrimson
 import com.rider.app.ui.theme.RiderEmerald
 import com.rider.app.ui.theme.RiderRadii
 import com.rider.app.ui.theme.RiderSlate
-import com.rider.app.ui.theme.RiderSpacing
-import com.rider.app.ui.theme.SecondaryViolet
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
@@ -125,9 +113,13 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
-import kotlin.math.roundToInt
 
 private enum class CalendarDayRole { HOLIDAY, WEEKEND, LEAVE, NORMAL }
+
+private enum class CalendarViewMode(val label: String) {
+  MONTH("Month"),
+  YEAR("Year"),
+}
 
 private data class DayScheduleEntry(
   val date: LocalDate,
@@ -142,7 +134,6 @@ fun SmartCalendarScreen(
   repository: RiderRepository,
   onPlanTourFromWindow: (origin: String, destination: String, startIso: String, endIso: String) -> Unit,
   onOpenTourDetails: (String) -> Unit = {},
-  onProposePollFromWindow: ((origin: String, destination: String, startIso: String, endIso: String) -> Unit)? = null,
 ) {
   val holidays by repository.holidays.collectAsState()
   val tours by repository.tours.collectAsState()
@@ -180,7 +171,8 @@ fun SmartCalendarScreen(
   var activeYear by remember { mutableIntStateOf(today.year) }
   var selectedMonth by remember { mutableIntStateOf(today.monthValue) }
   var selectedDate by remember { mutableStateOf(today) }
-  var showAllMonths by remember { mutableStateOf(false) }
+  var viewMode by remember { mutableStateOf(CalendarViewMode.MONTH) }
+  val showAllMonths = viewMode == CalendarViewMode.YEAR
   var showMonthGrid by remember { mutableStateOf(true) }
   var showSettingsDialog by remember { mutableStateOf(false) }
   var isAnalyzing by remember { mutableStateOf(false) }
@@ -201,6 +193,7 @@ fun SmartCalendarScreen(
     regionHolidays.mapNotNull { h ->
       runCatching { LocalDate.parse(h.dateIso) to h }.getOrNull()
     }.groupBy({ it.first }, { it.second })
+      .mapValues { (_, list) -> list.distinctBy { it.name.trim().lowercase() } }
   }
 
   val toursByDate = remember(tours) {
@@ -245,13 +238,15 @@ fun SmartCalendarScreen(
     }
   }
 
-  val visibleHolidays = remember(regionHolidays, selectedMonth, showAllMonths) {
+  val visibleHolidays = remember(regionHolidays, activeYear, selectedMonth, showAllMonths) {
     regionHolidays
-      .filter { h ->
-        if (showAllMonths) true
-        else runCatching { LocalDate.parse(h.dateIso).monthValue == selectedMonth }.getOrDefault(false)
+      .mapNotNull { h -> runCatching { LocalDate.parse(h.dateIso) to h }.getOrNull() }
+      .filter { (d, _) ->
+        d.year == activeYear && (showAllMonths || d.monthValue == selectedMonth)
       }
-      .sortedBy { it.dateIso }
+      .distinctBy { (d, h) -> d to h.name.trim().lowercase() }
+      .sortedBy { (d, _) -> d }
+      .map { it.second }
   }
 
   fun selectYearMonth(year: Int, month: Int) {
@@ -269,71 +264,33 @@ fun SmartCalendarScreen(
     }
   }
 
-  // Royal Blue -> Cyan Glassmorphic Brush Palette from my-planner TourSmartCalendarView
-  val cardBaseGradient = remember {
-    Brush.linearGradient(
-      0.00f to Color(0xFF071E42),
-      0.35f to Color(0xFF0A346C),
-      0.70f to Color(0xFF0C4A94),
-      1.00f to Color(0xFF0277BD),
-      start = Offset(0f, 0f),
-      end = Offset(1000f, 800f),
-    )
-  }
-  val frostedSheen = remember {
-    Brush.radialGradient(
-      colors = listOf(Color.White.copy(alpha = 0.22f), Color.Transparent),
-      center = Offset(150f, 60f),
-      radius = 380f,
-    )
-  }
-  val electricCyanGlow = remember {
-    Brush.horizontalGradient(
-      0.00f to Color.Transparent,
-      0.45f to Color.Transparent,
-      0.85f to Color(0xFF0091EA).copy(alpha = 0.36f),
-      1.00f to Color(0xFF00E5FF).copy(alpha = 0.32f),
-    )
+  val monthRowState = rememberLazyListState()
+  LaunchedEffect(selectedMonth) {
+    monthRowState.animateScrollToItem((selectedMonth - 1).coerceIn(0, 11))
   }
 
   Column(
     modifier = Modifier
       .fillMaxSize()
-      .background(MaterialTheme.colorScheme.background),
+      .background(Color.Transparent),
   ) {
-    // 1. FIXED GLASSMORPHIC TOP CALENDAR HEADER CARD (Signature my-planner Curve Dial)
-    Box(
+    // 1. FROSTED PEARL-WHITE & CHAMPAGNE-GOLD TOP CALENDAR CONTROL CARD
+    Surface(
+      shape = RoundedCornerShape(22.dp),
+      color = Color.White.copy(alpha = 0.86f),
+      border = BorderStroke(1.dp, ChampagneGlassTokens.GoldBorder),
+      shadowElevation = 5.dp,
       modifier = Modifier
         .fillMaxWidth()
-        .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
-        .shadow(
-          elevation = 10.dp,
-          shape = RoundedCornerShape(26.dp),
-          spotColor = Color(0xFF0066FF).copy(alpha = 0.36f),
-        )
-        .clip(RoundedCornerShape(26.dp))
-        .background(cardBaseGradient)
-        .border(
-          width = 1.dp,
-          brush = Brush.verticalGradient(
-            colors = listOf(
-              Color.White.copy(alpha = 0.50f),
-              Color(0xFF60A5FA).copy(alpha = 0.35f),
-              Color.White.copy(alpha = 0.15f),
-            ),
-          ),
-          shape = RoundedCornerShape(26.dp),
-        ),
+        .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 6.dp),
     ) {
-      Box(modifier = Modifier.matchParentSize().background(frostedSheen))
-      Box(modifier = Modifier.matchParentSize().background(electricCyanGlow))
-
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(vertical = 10.dp),
+          .padding(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        // Top Utility Row: Active Region/Schedule Summary Pill + Circle Action Buttons
+        // Top Row: Warm Champagne Location Chip + Month/Year Segmented Toggle
         Row(
           modifier = Modifier
             .fillMaxWidth()
@@ -342,11 +299,12 @@ fun SmartCalendarScreen(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Surface(
-            shape = RoundedCornerShape(RiderRadii.pill),
-            color = Color.White.copy(alpha = 0.16f),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.34f)),
+            shape = RoundedCornerShape(999.dp),
+            color = Color(0xFFF5D49B).copy(alpha = 0.35f),
+            border = BorderStroke(1.dp, ChampagneGlassTokens.GoldBorderStrong),
             modifier = Modifier
               .weight(1f, fill = false)
+              .clip(RoundedCornerShape(999.dp))
               .clickable { showSettingsDialog = true },
           ) {
             Row(
@@ -354,11 +312,11 @@ fun SmartCalendarScreen(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              Icon(Icons.Default.Place, null, tint = Color(0xFF7DD3FC), modifier = Modifier.size(14.dp))
+              Icon(Icons.Default.Place, null, tint = ChampagneGlassTokens.BronzeGold, modifier = Modifier.size(15.dp))
               Text(
                 text = "$regionName • ${schedule.label}",
-                color = Color.White,
-                fontSize = 11.5.sp,
+                color = Color(0xFF0F172A),
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -368,95 +326,158 @@ fun SmartCalendarScreen(
 
           Spacer(Modifier.width(8.dp))
 
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+          // Frosted-glass segmented toggle (Month | Year)
+          Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = Color(0xFFF8FAFC).copy(alpha = 0.90f),
+            border = BorderStroke(1.dp, ChampagneGlassTokens.GoldBorder),
           ) {
-            HeaderCircleIconButton(
-              icon = Icons.Default.Today,
-              contentDescription = "Jump to Today",
-              onClick = {
-                activeYear = today.year
-                selectedMonth = today.monthValue
-                selectedDate = today
-                showAllMonths = false
-              },
-            )
-            HeaderCircleIconButton(
-              icon = Icons.Default.Refresh,
-              contentDescription = "Refresh Windows",
-              onClick = { triggerAnalyzePulse() },
-            )
-            HeaderCircleIconButton(
-              icon = Icons.Default.Settings,
-              contentDescription = "Calendar Settings",
-              onClick = { showSettingsDialog = true },
-            )
+            Row(
+              modifier = Modifier.padding(3.dp),
+              horizontalArrangement = Arrangement.spacedBy(3.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              CalendarViewMode.entries.forEach { mode ->
+                val isSelected = viewMode == mode
+                Box(
+                  modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                      if (isSelected) {
+                        Brush.verticalGradient(listOf(Color(0xFFFFE082), Color(0xFFF59E0B), Color(0xFFD99B38)))
+                      } else {
+                        SolidColor(Color.Transparent)
+                      },
+                    )
+                    .clickable(role = Role.Tab) { viewMode = mode }
+                    .padding(horizontal = 14.dp, vertical = 5.dp),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Text(
+                    text = mode.label,
+                    color = if (isSelected) Color(0xFF0F172A) else ChampagneGlassTokens.MutedSlate,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                  )
+                }
+              }
+            }
           }
         }
 
-        // Interactive Curved 12-Month Track
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .height(84.dp),
+        // Horizontally Scrollable Month Selector Pills
+        val monthShortNames = remember {
+          listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+        }
+        LazyRow(
+          state = monthRowState,
+          contentPadding = PaddingValues(horizontal = 14.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          CurvedMonthTrackLayout(
-            selectedMonth = selectedMonth,
-            onMonthSelected = { month ->
-              showAllMonths = false
-              selectYearMonth(activeYear, month)
-            },
-          )
+          items(monthShortNames.indices.toList()) { idx ->
+            val monthNum = idx + 1
+            val isSelected = monthNum == selectedMonth
+            val pillShape = RoundedCornerShape(999.dp)
+            Box(
+              modifier = Modifier
+                .then(
+                  if (isSelected) {
+                    Modifier.shadow(
+                      elevation = 5.dp,
+                      shape = pillShape,
+                      ambientColor = ChampagneGlassTokens.GoldAccent.copy(alpha = 0.45f),
+                      spotColor = ChampagneGlassTokens.GoldAccent.copy(alpha = 0.45f),
+                    )
+                  } else {
+                    Modifier
+                  },
+                )
+                .clip(pillShape)
+                .background(
+                  if (isSelected) {
+                    Brush.verticalGradient(listOf(Color(0xFFFFE082), Color(0xFFF59E0B), Color(0xFFD97706)))
+                  } else {
+                    SolidColor(Color.White.copy(alpha = 0.90f))
+                  },
+                )
+                .border(
+                  width = 1.dp,
+                  color = if (isSelected) ChampagneGlassTokens.GoldAccent else ChampagneGlassTokens.GoldBorder,
+                  shape = pillShape,
+                )
+                .clickable(role = Role.Button) {
+                  viewMode = CalendarViewMode.MONTH
+                  selectYearMonth(activeYear, monthNum)
+                }
+                .padding(horizontal = 16.dp, vertical = 7.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = monthShortNames[idx],
+                fontSize = 13.sp,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                color = if (isSelected) Color(0xFF0F172A) else Color(0xFF334155),
+              )
+            }
+          }
         }
 
-        // Year Switcher + Month Label + Scope Filter Pill
+        // Centered Period Navigation Row: <  January 2027  >
         Row(
           modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
+          horizontalArrangement = Arrangement.Center,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
-              onClick = { selectYearMonth(activeYear - 1, selectedMonth) },
-              modifier = Modifier.size(28.dp),
-            ) {
-              Icon(Icons.Default.ChevronLeft, contentDescription = "Previous Year", tint = Color.White, modifier = Modifier.size(18.dp))
-            }
-            Spacer(Modifier.width(4.dp))
-            Text(
-              text = "${Month.of(selectedMonth).getDisplayName(TextStyle.FULL, Locale.ENGLISH)} $activeYear",
-              fontSize = 15.sp,
-              fontWeight = FontWeight.Bold,
-              color = Color.White,
-              letterSpacing = 0.3.sp,
-            )
-            Spacer(Modifier.width(4.dp))
-            IconButton(
-              onClick = { selectYearMonth(activeYear + 1, selectedMonth) },
-              modifier = Modifier.size(28.dp),
-            ) {
-              Icon(Icons.Default.ChevronRight, contentDescription = "Next Year", tint = Color.White, modifier = Modifier.size(18.dp))
-            }
-          }
-
-          Surface(
-            shape = RoundedCornerShape(RiderRadii.pill),
-            color = if (showAllMonths) Color(0xFF00E5FF).copy(alpha = 0.25f) else Color.White.copy(alpha = 0.14f),
-            border = BorderStroke(
-              1.dp,
-              if (showAllMonths) Color(0xFF7DD3FC) else Color.White.copy(alpha = 0.32f),
-            ),
-            modifier = Modifier.clickable { showAllMonths = !showAllMonths },
+          IconButton(
+            onClick = {
+              if (viewMode == CalendarViewMode.YEAR) {
+                selectYearMonth(activeYear - 1, selectedMonth)
+              } else {
+                if (selectedMonth == 1) selectYearMonth(activeYear - 1, 12)
+                else selectYearMonth(activeYear, selectedMonth - 1)
+              }
+            },
+            modifier = Modifier.size(32.dp),
           ) {
-            Text(
-              text = if (showAllMonths) "All 12M (${smartWindows.size})" else "Month (${filteredWindows.size})",
-              color = Color.White,
-              fontSize = 11.sp,
-              fontWeight = FontWeight.Bold,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            Icon(
+              Icons.Default.ChevronLeft,
+              contentDescription = if (viewMode == CalendarViewMode.YEAR) "Previous Year" else "Previous Month",
+              tint = ChampagneGlassTokens.BronzeGold,
+              modifier = Modifier.size(22.dp),
+            )
+          }
+          Spacer(Modifier.width(10.dp))
+          Text(
+            text = if (viewMode == CalendarViewMode.YEAR) {
+              "$activeYear"
+            } else {
+              "${Month.of(selectedMonth).getDisplayName(TextStyle.FULL, Locale.ENGLISH)} $activeYear"
+            },
+            fontSize = 16.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFF0F172A),
+            letterSpacing = 0.2.sp,
+            textAlign = TextAlign.Center,
+          )
+          Spacer(Modifier.width(10.dp))
+          IconButton(
+            onClick = {
+              if (viewMode == CalendarViewMode.YEAR) {
+                selectYearMonth(activeYear + 1, selectedMonth)
+              } else {
+                if (selectedMonth == 12) selectYearMonth(activeYear + 1, 1)
+                else selectYearMonth(activeYear, selectedMonth + 1)
+              }
+            },
+            modifier = Modifier.size(32.dp),
+          ) {
+            Icon(
+              Icons.Default.ChevronRight,
+              contentDescription = if (viewMode == CalendarViewMode.YEAR) "Next Year" else "Next Month",
+              tint = ChampagneGlassTokens.BronzeGold,
+              modifier = Modifier.size(22.dp),
             )
           }
         }
@@ -466,7 +487,8 @@ fun SmartCalendarScreen(
     if (isAnalyzing) {
       LinearProgressIndicator(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(3.dp).clip(CircleShape),
-        color = PrimaryIndigo,
+        color = ChampagneGlassTokens.GoldAccent,
+        trackColor = ChampagneGlassTokens.AmberPillBg,
       )
     }
 
@@ -475,29 +497,32 @@ fun SmartCalendarScreen(
       modifier = Modifier
         .fillMaxWidth()
         .weight(1f),
-      contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp),
+      contentPadding = PaddingValues(top = 6.dp, bottom = 28.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      // A. INTERACTIVE MONTH GRID CARD
+      // A. INTERACTIVE MONTH / YEAR GRID CARD
       item {
-        val monthHolidayCount = remember(regionHolidays, activeYear, selectedMonth) {
-          regionHolidays.count { h ->
-            runCatching { LocalDate.parse(h.dateIso) }.getOrNull()?.let {
-              it.year == activeYear && it.monthValue == selectedMonth
-            } == true
-          }
+        val gridHolidayCount = remember(holidaysByDate, activeYear, selectedMonth, viewMode) {
+          holidaysByDate.entries
+            .filter { (d, _) -> d.year == activeYear && (viewMode == CalendarViewMode.YEAR || d.monthValue == selectedMonth) }
+            .sumOf { it.value.size }
         }
-        val monthTourCount = remember(toursByDate, activeYear, selectedMonth) {
+        val gridTourCount = remember(toursByDate, activeYear, selectedMonth, viewMode) {
           toursByDate.entries
-            .filter { (d, _) -> d.year == activeYear && d.monthValue == selectedMonth }
+            .filter { (d, _) -> d.year == activeYear && (viewMode == CalendarViewMode.YEAR || d.monthValue == selectedMonth) }
             .flatMap { it.value }
             .distinctBy { it.id }
             .size
         }
 
-        RiderHairlineCard(
-          modifier = Modifier.padding(horizontal = 14.dp),
-          radius = RiderRadii.lg,
+        Surface(
+          shape = RoundedCornerShape(22.dp),
+          color = Color.White.copy(alpha = 0.86f),
+          border = BorderStroke(1.dp, ChampagneGlassTokens.GoldBorder),
+          shadowElevation = 5.dp,
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp),
         ) {
           Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -509,60 +534,90 @@ fun SmartCalendarScreen(
             ) {
               Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f),
               ) {
-                Icon(Icons.Default.CalendarMonth, null, tint = PrimaryIndigo, modifier = Modifier.size(18.dp))
-                Column {
+                Icon(Icons.Default.CalendarMonth, null, tint = ChampagneGlassTokens.BronzeGold, modifier = Modifier.size(20.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                   Text(
-                    text = "${Month.of(selectedMonth).getDisplayName(TextStyle.FULL, Locale.ENGLISH)} Grid",
-                    style = MaterialTheme.typography.titleSmall,
+                    text = if (viewMode == CalendarViewMode.YEAR) {
+                      "$activeYear Year Grid"
+                    } else {
+                      "${Month.of(selectedMonth).getDisplayName(TextStyle.FULL, Locale.ENGLISH)} Grid"
+                    },
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
+                    color = Color(0xFF0F172A),
                   )
-                  Text(
-                    text = "$monthHolidayCount holiday(s) • $monthTourCount tour(s) • ${schedule.label}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
+                  Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    CalendarMetaPill("$gridHolidayCount Holidays")
+                    Text("•", color = ChampagneGlassTokens.BronzeGold, fontSize = 11.sp)
+                    CalendarMetaPill("$gridTourCount Tours")
+                    Text("•", color = ChampagneGlassTokens.BronzeGold, fontSize = 11.sp)
+                    CalendarMetaPill(schedule.label)
+                  }
                 }
               }
               Icon(
                 imageVector = if (showMonthGrid) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                 contentDescription = "Toggle Calendar Grid",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = ChampagneGlassTokens.BronzeGold,
               )
             }
 
             AnimatedVisibility(visible = showMonthGrid) {
-              Column(modifier = Modifier.padding(top = 10.dp)) {
-                // Weekday Header (Sun - Sat)
-                Row(modifier = Modifier.fillMaxWidth()) {
-                  val weekdays = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
-                  weekdays.forEachIndexed { idx, label ->
-                    val isWknd = idx == 0 || (schedule == WorkSchedule.FIVE_DAY && idx == 6)
-                    Text(
-                      text = label,
-                      textAlign = TextAlign.Center,
-                      fontSize = 11.sp,
-                      fontWeight = FontWeight.Bold,
-                      color = if (isWknd) RiderEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
-                      modifier = Modifier.weight(1f),
-                    )
+              Column(modifier = Modifier.padding(top = 12.dp)) {
+                if (viewMode == CalendarViewMode.YEAR) {
+                  YearCalendarGrid(
+                    year = activeYear,
+                    selectedMonth = selectedMonth,
+                    selectedDate = selectedDate,
+                    today = today,
+                    holidaysByDate = holidaysByDate,
+                    toursByDate = toursByDate,
+                    onSelectDate = { date ->
+                      selectedDate = date
+                      selectedMonth = date.monthValue
+                    },
+                    onSelectMonth = { month ->
+                      viewMode = CalendarViewMode.MONTH
+                      selectYearMonth(activeYear, month)
+                    },
+                  )
+                } else {
+                  // Weekday Header (Sun - Sat)
+                  Row(modifier = Modifier.fillMaxWidth()) {
+                    val weekdays = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+                    weekdays.forEachIndexed { idx, label ->
+                      val isWknd = idx == 0 || (schedule == WorkSchedule.FIVE_DAY && idx == 6)
+                      Text(
+                        text = label,
+                        textAlign = TextAlign.Center,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isWknd) ChampagneGlassTokens.BronzeGold else ChampagneGlassTokens.MutedSlate,
+                        modifier = Modifier.weight(1f),
+                      )
+                    }
                   }
-                }
-                Spacer(Modifier.height(6.dp))
+                  Spacer(Modifier.height(6.dp))
 
-                MonthCalendarGrid(
-                  year = activeYear,
-                  month = selectedMonth,
-                  today = today,
-                  selectedDate = selectedDate,
-                  schedule = schedule,
-                  customOffDays = customOffDays,
-                  holidaysByDate = holidaysByDate,
-                  bridgeLeaveDates = bridgeLeaveDates,
-                  toursByDate = toursByDate,
-                  onSelectDate = { selectedDate = it },
-                )
+                  MonthCalendarGrid(
+                    year = activeYear,
+                    month = selectedMonth,
+                    today = today,
+                    selectedDate = selectedDate,
+                    schedule = schedule,
+                    customOffDays = customOffDays,
+                    holidaysByDate = holidaysByDate,
+                    bridgeLeaveDates = bridgeLeaveDates,
+                    toursByDate = toursByDate,
+                    onSelectDate = { selectedDate = it },
+                  )
+                }
 
                 Spacer(Modifier.height(10.dp))
                 RiderDivider()
@@ -574,10 +629,10 @@ fun SmartCalendarScreen(
                   horizontalArrangement = Arrangement.SpaceEvenly,
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
-                  CalendarLegendDot(color = RiderCrimson, label = "Holiday")
-                  CalendarLegendDot(color = RiderEmerald, label = "Weekend")
-                  CalendarLegendDot(color = RiderAmber, label = "Leave Bridge")
-                  CalendarLegendDot(color = AccentTeal, label = "Tour", isBar = true)
+                  CalendarLegendDot(color = Color(0xFFEF4444), label = "Holiday")
+                  CalendarLegendDot(color = Color(0xFF059669), label = "Weekend")
+                  CalendarLegendDot(color = Color(0xFFF59E0B), label = "Leave Bridge")
+                  CalendarLegendDot(color = Color(0xFF0D9488), label = "Tour", isBar = true)
                 }
               }
             }
@@ -585,7 +640,7 @@ fun SmartCalendarScreen(
         }
       }
 
-      // B. SELECTED DATE INFORMATION CARD (Matches my-planner detail panel)
+      // B. SELECTED DATE INFORMATION CARD
       item {
         val dateHolidays = holidaysByDate[selectedDate].orEmpty()
         val dateTours = toursByDate[selectedDate].orEmpty().distinctBy { it.id }
@@ -600,9 +655,14 @@ fun SmartCalendarScreen(
           }
         }
 
-        RiderHairlineCard(
-          modifier = Modifier.padding(horizontal = 14.dp),
-          radius = RiderRadii.lg,
+        Surface(
+          shape = RoundedCornerShape(20.dp),
+          color = Color.White.copy(alpha = 0.86f),
+          border = BorderStroke(1.dp, ChampagneGlassTokens.GoldBorder),
+          shadowElevation = 4.dp,
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp),
         ) {
           Column(
             modifier = Modifier.padding(14.dp),
@@ -613,12 +673,13 @@ fun SmartCalendarScreen(
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Default.Event, null, tint = PrimaryIndigo, modifier = Modifier.size(16.dp))
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Icon(Icons.Default.Event, null, tint = ChampagneGlassTokens.BronzeGold, modifier = Modifier.size(18.dp))
                 Text(
                   text = selectedDate.format(dateFormatter),
                   style = MaterialTheme.typography.titleSmall,
                   fontWeight = FontWeight.Bold,
+                  color = Color(0xFF0F172A),
                 )
               }
 
@@ -626,20 +687,20 @@ fun SmartCalendarScreen(
                 if (dateHolidays.isNotEmpty()) {
                   BadgeChip(
                     label = "Holiday",
-                    containerColor = RiderCrimson.copy(alpha = 0.14f),
-                    contentColor = RiderCrimson,
+                    containerColor = Color(0xFFFEE2E2),
+                    contentColor = Color(0xFFDC2626),
                   )
                 } else if (isBridgeDay) {
                   BadgeChip(
                     label = "Bridge Leave",
-                    containerColor = RiderAmber.copy(alpha = 0.16f),
-                    contentColor = RiderAmber,
+                    containerColor = Color(0xFFFEF3C7),
+                    contentColor = Color(0xFFB45309),
                   )
                 } else if (isOffDay) {
                   BadgeChip(
                     label = "Weekend Off",
-                    containerColor = RiderEmerald.copy(alpha = 0.14f),
-                    contentColor = RiderEmerald,
+                    containerColor = Color(0xFFECFDF5),
+                    contentColor = Color(0xFF059669),
                   )
                 }
               }
@@ -647,22 +708,22 @@ fun SmartCalendarScreen(
 
             dateHolidays.forEach { holiday ->
               Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = RiderCrimson.copy(alpha = 0.08f),
-                border = BorderStroke(1.dp, RiderCrimson.copy(alpha = 0.25f)),
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFFFEF2F2),
+                border = BorderStroke(1.dp, Color(0xFFFECACA)),
                 modifier = Modifier.fillMaxWidth(),
               ) {
-                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                   Text(
                     text = holiday.name,
-                    fontSize = 12.5.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    color = RiderCrimson,
+                    color = Color(0xFFDC2626),
                   )
                   Text(
                     text = "${holiday.regionName} • ${if (holiday.isOptional) "Optional / Restricted Holiday" else "Regional Public Holiday"}",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.5.sp,
+                    color = ChampagneGlassTokens.MutedSlate,
                   )
                 }
               }
@@ -670,25 +731,25 @@ fun SmartCalendarScreen(
 
             if (matchingWindow != null) {
               Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = if (matchingWindow.leaveDaysRequired == 0) RiderEmerald.copy(alpha = 0.09f) else RiderAmber.copy(alpha = 0.10f),
+                shape = RoundedCornerShape(12.dp),
+                color = if (matchingWindow.leaveDaysRequired == 0) Color(0xFFECFDF5) else Color(0xFFFFFBEB),
                 border = BorderStroke(
                   1.dp,
-                  if (matchingWindow.leaveDaysRequired == 0) RiderEmerald.copy(alpha = 0.25f) else RiderAmber.copy(alpha = 0.28f),
+                  if (matchingWindow.leaveDaysRequired == 0) Color(0xFFA7F3D0) else ChampagneGlassTokens.GoldBorderStrong,
                 ),
                 modifier = Modifier.fillMaxWidth(),
               ) {
-                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                   Text(
                     text = "${matchingWindow.title} (${matchingWindow.totalDays} Days)",
-                    fontSize = 12.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (matchingWindow.leaveDaysRequired == 0) RiderEmerald else RiderAmber,
+                    color = if (matchingWindow.leaveDaysRequired == 0) Color(0xFF059669) else ChampagneGlassTokens.BronzeGold,
                   )
                   Text(
                     text = matchingWindow.explanation,
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 11.5.sp,
+                    color = Color(0xFF1E293B),
                   )
                 }
               }
@@ -697,49 +758,49 @@ fun SmartCalendarScreen(
             if (dateTours.isNotEmpty()) {
               Text(
                 text = "Scheduled Rider Tours (${dateTours.size})",
-                fontSize = 11.sp,
+                fontSize = 11.5.sp,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = ChampagneGlassTokens.MutedSlate,
               )
               dateTours.forEach { tour ->
                 Surface(
-                  shape = RoundedCornerShape(10.dp),
-                  color = PrimaryIndigo.copy(alpha = 0.10f),
-                  border = BorderStroke(1.dp, PrimaryIndigo.copy(alpha = 0.22f)),
+                  shape = RoundedCornerShape(12.dp),
+                  color = Color(0xFFF5D49B).copy(alpha = 0.25f),
+                  border = BorderStroke(1.dp, ChampagneGlassTokens.GoldBorderStrong),
                   modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onOpenTourDetails(tour.id) },
                 ) {
                   Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                   ) {
-                    Icon(Icons.Default.Explore, null, tint = PrimaryIndigo, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Explore, null, tint = ChampagneGlassTokens.BronzeGold, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
                       Text(
                         text = tour.title,
-                        fontSize = 12.5.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        color = PrimaryIndigo,
+                        color = Color(0xFF0F172A),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                       )
                       Text(
                         text = "${tour.origin} → ${tour.destination} • ${tour.status.displayName}",
                         fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = ChampagneGlassTokens.MutedSlate,
                       )
                     }
-                    Icon(Icons.Default.ChevronRight, null, tint = PrimaryIndigo, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.ChevronRight, null, tint = ChampagneGlassTokens.BronzeGold, modifier = Modifier.size(18.dp))
                   }
                 }
               }
             } else if (dateHolidays.isEmpty() && matchingWindow == null) {
               Text(
                 text = "No holidays, bridge windows, or Rider tours scheduled on this date.",
-                fontSize = 11.5.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                color = ChampagneGlassTokens.MutedSlate,
               )
             }
           }
@@ -755,32 +816,48 @@ fun SmartCalendarScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
           ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(Icons.Default.AutoAwesome, null, tint = ActionOrange, modifier = Modifier.size(18.dp))
-              Spacer(Modifier.width(6.dp))
+              Icon(Icons.Default.AutoAwesome, null, tint = ChampagneGlassTokens.BronzeGold, modifier = Modifier.size(20.dp))
+              Spacer(Modifier.width(7.dp))
               Text(
                 text = "Tour Suggestion (${filteredWindows.size})",
                 fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
+                fontSize = 17.sp,
+                color = Color(0xFF0F172A),
               )
             }
 
-            Surface(
-              shape = RoundedCornerShape(12.dp),
-              color = Color(0xFFFFF7ED),
-              border = BorderStroke(1.dp, Color(0xFFFED7AA)),
-              modifier = Modifier.clickable { triggerAnalyzePulse() },
+            // Glossy Metallic Amber-Gold Analyze Pill
+            val analyzeShape = RoundedCornerShape(999.dp)
+            Box(
+              modifier = Modifier
+                .shadow(
+                  elevation = 4.dp,
+                  shape = analyzeShape,
+                  ambientColor = ChampagneGlassTokens.GoldAccent.copy(alpha = 0.35f),
+                  spotColor = ChampagneGlassTokens.GoldAccent.copy(alpha = 0.35f),
+                )
+                .clip(analyzeShape)
+                .background(
+                  Brush.verticalGradient(listOf(Color(0xFFFFE082), Color(0xFFF59E0B), Color(0xFFD97706))),
+                )
+                .border(
+                  width = 1.dp,
+                  brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.78f), Color(0xFFB45309).copy(alpha = 0.45f))),
+                  shape = analyzeShape,
+                )
+                .clickable(role = Role.Button) { triggerAnalyzePulse() }
+                .padding(horizontal = 14.dp, vertical = 6.dp),
             ) {
               Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
               ) {
-                Icon(Icons.Default.AutoAwesome, null, tint = ActionOrange, modifier = Modifier.size(12.dp))
+                Icon(Icons.Default.AutoAwesome, null, tint = Color(0xFF0F172A), modifier = Modifier.size(14.dp))
                 Text(
                   text = "Analyze",
-                  fontSize = 11.sp,
+                  fontSize = 12.sp,
                   fontWeight = FontWeight.Bold,
-                  color = Color(0xFFC2410C),
+                  color = Color(0xFF0F172A),
                 )
               }
             }
@@ -788,26 +865,28 @@ fun SmartCalendarScreen(
           Text(
             text = "From $departureCity • ${schedule.label} • " +
               if (showAllMonths) "Full $activeYear" else "${Month.of(selectedMonth).getDisplayName(TextStyle.FULL, Locale.ENGLISH)} $activeYear",
-            fontSize = 11.5.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 12.sp,
+            color = ChampagneGlassTokens.MutedSlate,
             modifier = Modifier.padding(top = 2.dp),
           )
         }
       }
 
-      // D. TOUR SUGGESTION CARDS (Day-wise Schedule Breakdown + Destination Dropdown + Insight Box + Plan Tour ->)
+      // D. TOUR SUGGESTION CARDS
       if (filteredWindows.isEmpty()) {
         item {
-          RiderHairlineCard(
-            modifier = Modifier.padding(horizontal = 14.dp),
-            radius = RiderRadii.lg,
+          Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = Color.White.copy(alpha = 0.86f),
+            border = BorderStroke(1.dp, ChampagneGlassTokens.GoldBorder),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
           ) {
             RiderEmptyState(
               icon = Icons.Default.CalendarMonth,
               title = "No windows in ${Month.of(selectedMonth).getDisplayName(TextStyle.FULL, Locale.ENGLISH)}",
-              subtitle = "Switch to All 12 Months or adjust your location or work schedule in Settings.",
-              ctaLabel = "Show All 12 Months",
-              onCtaClick = { showAllMonths = true },
+              subtitle = "Switch to Year View or adjust your location or work schedule in Settings.",
+              ctaLabel = "Show Year View",
+              onCtaClick = { viewMode = CalendarViewMode.YEAR },
             )
           }
         }
@@ -826,14 +905,11 @@ fun SmartCalendarScreen(
             onPlanTour = { dest ->
               onPlanTourFromWindow(departureCity, dest, win.startDateIso, win.endDateIso)
             },
-            onProposePoll = onProposePollFromWindow?.let { cb ->
-              { dest -> cb(departureCity, dest, win.startDateIso, win.endDateIso) }
-            },
           )
         }
       }
 
-      // E. REGIONAL HOLIDAYS STYLIZED CAPSULE PILLS (From my-planner TourSettingDialog)
+      // E. REGIONAL HOLIDAYS (SLEEK FROSTED PEARL-WHITE GLASS CARDS)
       item {
         Row(
           modifier = Modifier
@@ -845,61 +921,57 @@ fun SmartCalendarScreen(
           Text(
             text = "$regionName Holidays (${visibleHolidays.size})",
             fontWeight = FontWeight.Bold,
-            fontSize = 15.sp,
+            fontSize = 16.sp,
+            color = Color(0xFF0F172A),
           )
           Text(
-            text = if (showAllMonths) "All Months" else Month.of(selectedMonth).getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
-            fontSize = 11.5.sp,
+            text = if (showAllMonths) "All $activeYear" else Month.of(selectedMonth).getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
+            fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
-            color = PrimaryIndigo,
+            color = ChampagneGlassTokens.BronzeGold,
           )
         }
       }
 
       if (visibleHolidays.isEmpty()) {
         item {
-          RiderHairlineCard(
-            modifier = Modifier.padding(horizontal = 14.dp),
-            radius = RiderRadii.md,
+          Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = Color.White.copy(alpha = 0.86f),
+            border = BorderStroke(1.dp, ChampagneGlassTokens.GoldBorder),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
           ) {
             Text(
-              text = "No gazetted holidays listed for this month in $regionName.",
-              fontSize = 12.sp,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              text = "No gazetted holidays listed for this period in $regionName.",
+              fontSize = 12.5.sp,
+              color = ChampagneGlassTokens.MutedSlate,
               modifier = Modifier.padding(14.dp),
             )
           }
         }
       } else {
         item {
-          val capsuleThemes = remember {
-            listOf(
-              Color(0xFFC0A24A) to Color(0xFFDFCA64),
-              Color(0xFF6B8A90) to Color(0xFF93AEB4),
-              Color(0xFF515F70) to Color(0xFF6B7B8F),
-              Color(0xFFA75252) to Color(0xFFC66C6C),
-            )
-          }
           Column(
             modifier = Modifier
               .fillMaxWidth()
               .padding(horizontal = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            visibleHolidays.forEachIndexed { idx, holiday ->
-              val (capColor, bodyColor) = capsuleThemes[idx % capsuleThemes.size]
+            visibleHolidays.forEach { holiday ->
               val parsed = runCatching { LocalDate.parse(holiday.dateIso) }.getOrNull()
               val dayNum = parsed?.dayOfMonth?.toString() ?: holiday.dateIso.takeLast(2)
               val monthShort = parsed?.month?.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)?.uppercase(Locale.ENGLISH) ?: ""
               val dowName = parsed?.dayOfWeek?.getDisplayName(TextStyle.SHORT, Locale.ENGLISH) ?: ""
               val isBridgeTrigger = dowName.equals("Thu", true) || dowName.equals("Tue", true)
 
-              Box(
+              Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color.White.copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, ChampagneGlassTokens.GoldBorder),
+                shadowElevation = 3.dp,
                 modifier = Modifier
                   .fillMaxWidth()
-                  .height(50.dp)
-                  .clip(CircleShape)
-                  .background(bodyColor)
+                  .clip(RoundedCornerShape(16.dp))
                   .clickable {
                     if (parsed != null) {
                       selectedYearMonthFromDate(
@@ -914,69 +986,73 @@ fun SmartCalendarScreen(
                   },
               ) {
                 Row(
-                  modifier = Modifier.fillMaxSize(),
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                   verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                  // Left Date Capsule Cap
+                  // Left 48x48 Champagne-Gold Date Tile
                   Box(
                     modifier = Modifier
-                      .width(72.dp)
-                      .fillMaxSize()
-                      .clip(CircleShape)
-                      .background(capColor),
+                      .size(48.dp)
+                      .clip(RoundedCornerShape(12.dp))
+                      .background(
+                        Brush.verticalGradient(
+                          listOf(Color(0xFFFEF3C7), Color(0xFFF5D49B).copy(alpha = 0.72f)),
+                        ),
+                      )
+                      .border(1.dp, ChampagneGlassTokens.GoldBorderStrong, RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center,
                   ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                       Text(
                         text = dayNum,
-                        color = Color.White,
+                        color = Color(0xFF0F172A),
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 15.sp,
-                        lineHeight = 16.sp,
+                        fontSize = 15.5.sp,
+                        lineHeight = 17.sp,
                       )
                       Text(
                         text = monthShort,
-                        color = Color.White.copy(alpha = 0.92f),
+                        color = ChampagneGlassTokens.BronzeGold,
                         fontWeight = FontWeight.Bold,
                         fontSize = 9.5.sp,
                       )
                     }
                   }
 
-                  Column(
-                    modifier = Modifier
-                      .weight(1f)
-                      .padding(horizontal = 12.dp),
-                  ) {
+                  Column(modifier = Modifier.weight(1f)) {
                     Text(
                       text = holiday.name,
-                      color = Color.White,
+                      color = Color(0xFF0F172A),
                       fontWeight = FontWeight.Bold,
-                      fontSize = 13.sp,
+                      fontSize = 14.5.sp,
                       maxLines = 1,
                       overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                       text = "$dowName • ${holiday.regionName}",
-                      color = Color.White.copy(alpha = 0.90f),
-                      fontSize = 10.5.sp,
+                      color = ChampagneGlassTokens.MutedSlate,
+                      fontSize = 12.sp,
                       maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
                     )
                   }
 
                   if (isBridgeTrigger) {
                     Surface(
-                      shape = CircleShape,
-                      color = Color.White.copy(alpha = 0.24f),
-                      modifier = Modifier.padding(end = 10.dp),
+                      shape = RoundedCornerShape(999.dp),
+                      color = Color(0xFFF5D49B).copy(alpha = 0.45f),
+                      border = BorderStroke(1.dp, ChampagneGlassTokens.GoldBorderStrong),
                     ) {
                       Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                       ) {
-                        Icon(Icons.Default.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(12.dp))
-                        Text("Bridge", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Default.AutoAwesome, null, tint = ChampagneGlassTokens.BronzeGold, modifier = Modifier.size(12.dp))
+                        Text("Bridge", color = ChampagneGlassTokens.BronzeGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                       }
                     }
                   }
@@ -1060,23 +1136,24 @@ private fun MonthCalendarGrid(
             val hasTour = toursByDate.containsKey(date)
 
             val cellBg = when {
-              isSelected -> PrimaryIndigo
-              isHoliday -> RiderCrimson.copy(alpha = 0.13f)
-              isBridge -> RiderAmber.copy(alpha = 0.16f)
-              isOffDay -> RiderEmerald.copy(alpha = 0.10f)
+              isSelected -> Color(0xFFF5D49B).copy(alpha = 0.48f)
+              isHoliday -> Color(0xFFEF4444).copy(alpha = 0.12f)
+              isBridge -> Color(0xFFF59E0B).copy(alpha = 0.14f)
+              isOffDay -> Color(0xFF10B981).copy(alpha = 0.10f)
               else -> Color.Transparent
             }
             val textColor = when {
-              isSelected -> Color.White
-              isHoliday -> RiderCrimson
-              isBridge -> RiderAmber
-              isOffDay -> RiderEmerald
-              else -> MaterialTheme.colorScheme.onSurface
+              isSelected -> Color(0xFF0F172A)
+              isHoliday -> Color(0xFFDC2626)
+              isBridge -> Color(0xFFB45309)
+              isOffDay -> Color(0xFF059669)
+              else -> Color(0xFF0F172A)
             }
             val borderStroke = when {
-              isSelected -> null
-              isToday -> BorderStroke(1.5.dp, PrimaryIndigo)
-              isBridge -> BorderStroke(0.8.dp, RiderAmber.copy(alpha = 0.45f))
+              isSelected -> BorderStroke(1.5.dp, ChampagneGlassTokens.GoldAccent)
+              isToday -> BorderStroke(1.dp, ChampagneGlassTokens.BronzeGold)
+              isOffDay -> BorderStroke(0.8.dp, Color(0xFFA7F3D0))
+              isBridge -> BorderStroke(0.8.dp, Color(0xFFFDE68A))
               else -> null
             }
 
@@ -1098,7 +1175,7 @@ private fun MonthCalendarGrid(
                 Spacer(Modifier.height(1.dp))
                 Text(
                   text = dayNum.toString(),
-                  fontSize = 12.sp,
+                  fontSize = 12.5.sp,
                   fontWeight = if (isSelected || isToday || isHoliday) FontWeight.Bold else FontWeight.Medium,
                   color = textColor,
                 )
@@ -1110,26 +1187,26 @@ private fun MonthCalendarGrid(
                   if (isHoliday) {
                     Box(
                       modifier = Modifier
-                        .size(4.dp)
+                        .size(4.5.dp)
                         .clip(CircleShape)
-                        .background(if (isSelected) Color.White else RiderCrimson),
+                        .background(Color(0xFFEF4444)),
                     )
                   }
                   if (hasTour) {
                     Box(
                       modifier = Modifier
-                        .width(10.dp)
+                        .width(12.dp)
                         .height(3.dp)
                         .clip(CircleShape)
-                        .background(if (isSelected) Color(0xFF7DD3FC) else AccentTeal),
+                        .background(AccentTeal),
                     )
                   }
                   if (isBridge && !isHoliday) {
                     Box(
                       modifier = Modifier
-                        .size(4.dp)
+                        .size(4.5.dp)
                         .clip(CircleShape)
-                        .background(if (isSelected) Color(0xFFFDE68A) else RiderAmber),
+                        .background(Color(0xFFF59E0B)),
                     )
                   }
                 }
@@ -1169,7 +1246,6 @@ private fun TourSuggestionWindowCard(
   selectedDestinationCity: String,
   onDestinationSelected: (String) -> Unit,
   onPlanTour: (String) -> Unit,
-  onProposePoll: ((String) -> Unit)? = null,
 ) {
   val isBridge = window.type == WindowType.BRIDGE_DAY
   val shortDateFmt = remember { DateTimeFormatter.ofPattern("dd MMM", Locale.ENGLISH) }
@@ -1203,7 +1279,7 @@ private fun TourSuggestionWindowCard(
             date = d,
             dayLabel = d.format(dayRowFmt),
             badgeText = "WEEKEND",
-            description = "${schedule.label} Off",
+            description = if (schedule.label.endsWith("Off", ignoreCase = true)) schedule.label else "${schedule.label} Off",
             role = CalendarDayRole.WEEKEND,
           )
           else -> DayScheduleEntry(
@@ -1236,12 +1312,13 @@ private fun TourSuggestionWindowCard(
   var isDestDropdownExpanded by remember { mutableStateOf(false) }
 
   Surface(
-    color = MaterialTheme.colorScheme.surface,
+    color = Color.White.copy(alpha = 0.88f),
     border = BorderStroke(
       width = 1.dp,
-      color = if (!isBridge) RiderAmber.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
+      color = ChampagneGlassTokens.GoldBorderStrong,
     ),
-    shape = RoundedCornerShape(16.dp),
+    shadowElevation = 5.dp,
+    shape = RoundedCornerShape(20.dp),
     modifier = Modifier
       .fillMaxWidth()
       .padding(horizontal = 14.dp),
@@ -1256,49 +1333,56 @@ private fun TourSuggestionWindowCard(
         Text(
           text = window.title,
           fontWeight = FontWeight.Bold,
-          fontSize = 14.5.sp,
+          fontSize = 15.sp,
+          color = Color(0xFF0F172A),
           maxLines = 2,
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(8.dp))
         Surface(
-          color = if (!isBridge) Color(0xFFFEF3C7) else PrimaryIndigo.copy(alpha = 0.12f),
-          shape = RoundedCornerShape(8.dp),
+          color = Color(0xFFF5D49B).copy(alpha = 0.45f),
+          border = BorderStroke(1.dp, ChampagneGlassTokens.GoldBorderStrong),
+          shape = RoundedCornerShape(999.dp),
         ) {
           Text(
             text = "${window.totalDays} Days • ${if (window.leaveDaysRequired == 0) "0 Leave" else "${window.leaveDaysRequired} Leave"}",
-            color = if (!isBridge) Color(0xFFB45309) else PrimaryIndigo,
+            color = ChampagneGlassTokens.BronzeGold,
             fontWeight = FontWeight.Bold,
             fontSize = 11.sp,
             softWrap = false,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
           )
         }
       }
 
       // Date Range Row
       Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Default.DateRange, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+        Icon(Icons.Default.DateRange, null, tint = ChampagneGlassTokens.BronzeGold, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(5.dp))
         Text(
           text = "$startPretty  →  $endPretty",
           fontSize = 12.5.sp,
           fontWeight = FontWeight.SemiBold,
+          color = Color(0xFF0F172A),
         )
       }
 
       // Leave Advice Banner
       Surface(
-        color = if (!isBridge) RiderEmerald.copy(alpha = 0.10f) else RiderAmber.copy(alpha = 0.11f),
-        shape = RoundedCornerShape(8.dp),
+        color = if (!isBridge) Color(0xFFECFDF5) else Color(0xFFFEF3C7).copy(alpha = 0.55f),
+        border = BorderStroke(
+          0.75.dp,
+          if (!isBridge) Color(0xFFA7F3D0) else ChampagneGlassTokens.GoldBorder,
+        ),
+        shape = RoundedCornerShape(10.dp),
         modifier = Modifier.fillMaxWidth(),
       ) {
         Text(
           text = window.explanation,
           fontSize = 11.5.sp,
           fontWeight = FontWeight.Medium,
-          color = if (!isBridge) RiderEmerald else Color(0xFFB45309),
+          color = if (!isBridge) Color(0xFF059669) else Color(0xFF92400E),
           modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
         )
       }
@@ -1306,9 +1390,9 @@ private fun TourSuggestionWindowCard(
       // Day-wise Schedule Breakdown Table
       if (dayBreakdown.isNotEmpty()) {
         Surface(
-          shape = RoundedCornerShape(10.dp),
-          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          shape = RoundedCornerShape(12.dp),
+          color = Color(0xFFFAF6EE).copy(alpha = 0.85f),
+          border = BorderStroke(1.dp, ChampagneGlassTokens.GoldBorder),
           modifier = Modifier.fillMaxWidth(),
         ) {
           Column(
@@ -1490,12 +1574,12 @@ private fun TourSuggestionWindowCard(
         }
       }
 
-      // Dynamic Travel Insight Card (Matches my-planner violet card)
+      // Ride Insight Box (Warm Champagne-Tinted Frosted Glass)
       if (selectedGetaway != null) {
         Surface(
-          shape = RoundedCornerShape(10.dp),
-          color = SecondaryViolet.copy(alpha = 0.08f),
-          border = BorderStroke(1.dp, SecondaryViolet.copy(alpha = 0.25f)),
+          shape = RoundedCornerShape(12.dp),
+          color = Color(0xFFF5D49B).copy(alpha = 0.25f),
+          border = BorderStroke(1.dp, ChampagneGlassTokens.GoldBorder),
           modifier = Modifier.fillMaxWidth(),
         ) {
           Row(
@@ -1505,23 +1589,23 @@ private fun TourSuggestionWindowCard(
             Icon(
               Icons.Default.AutoAwesome,
               contentDescription = null,
-              tint = PrimaryIndigo,
+              tint = ChampagneGlassTokens.BronzeGold,
               modifier = Modifier.size(15.dp).padding(top = 1.dp),
             )
             Spacer(Modifier.width(6.dp))
             Column(modifier = Modifier.weight(1f)) {
               Text(
                 text = "Ride Insight • ${selectedGetaway.city} (${selectedGetaway.theme.displayName})",
-                fontSize = 11.sp,
+                fontSize = 11.5.sp,
                 fontWeight = FontWeight.Bold,
-                color = PrimaryIndigo,
+                color = ChampagneGlassTokens.BronzeGold,
               )
               Spacer(Modifier.height(2.dp))
               Text(
                 text = "${selectedGetaway.highlight}. ~${selectedGetaway.distanceKm} km from $departureCity; ideal for a ${window.totalDays}-day group tour (~${formatInr(selectedGetaway.estimatedBudgetInr)}/rider).",
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = Color(0xFF334155),
               )
             }
           }
@@ -1538,43 +1622,72 @@ private fun TourSuggestionWindowCard(
           modifier = Modifier.weight(1f).padding(end = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Icon(Icons.Default.Explore, null, tint = AccentTeal, modifier = Modifier.size(14.dp))
+          Icon(Icons.Default.Explore, null, tint = ChampagneGlassTokens.BronzeGold, modifier = Modifier.size(14.dp))
           Spacer(Modifier.width(4.dp))
           Text(
             text = selectedDestinationCity,
-            fontSize = 12.sp,
+            fontSize = 12.5.sp,
             fontWeight = FontWeight.Bold,
-            color = AccentTeal,
+            color = Color(0xFF0F172A),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-          if (onProposePoll != null) {
-            androidx.compose.material3.OutlinedButton(
-              onClick = { onProposePoll(selectedDestinationCity) },
-              shape = RoundedCornerShape(10.dp),
-              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-              modifier = Modifier.height(34.dp),
-            ) {
-              Text("Propose Poll", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, softWrap = false)
-            }
-          }
-          Button(
-            onClick = { onPlanTour(selectedDestinationCity) },
-            colors = ButtonDefaults.buttonColors(containerColor = PrimaryIndigo, contentColor = Color.White),
-            shape = RoundedCornerShape(10.dp),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-            modifier = Modifier.height(34.dp),
-          ) {
-            Icon(Icons.Default.FlightTakeoff, null, modifier = Modifier.size(15.dp))
-            Spacer(Modifier.width(5.dp))
-            Text("Plan Tour →", fontSize = 12.sp, fontWeight = FontWeight.Bold, softWrap = false)
+        val planShape = RoundedCornerShape(999.dp)
+        val planInteraction = remember { MutableInteractionSource() }
+        val planPressed by planInteraction.collectIsPressedAsState()
+        val planScale by animateFloatAsState(if (planPressed) 0.97f else 1f, tween(120), label = "planTourScale")
+        Box(
+          modifier = Modifier
+            .height(38.dp)
+            .graphicsLayer { scaleX = planScale; scaleY = planScale }
+            .shadow(
+              elevation = 5.dp,
+              shape = planShape,
+              ambientColor = ChampagneGlassTokens.GoldAccent.copy(alpha = 0.35f),
+              spotColor = ChampagneGlassTokens.GoldAccent.copy(alpha = 0.35f),
+            )
+            .clip(planShape)
+            .background(Brush.verticalGradient(listOf(Color(0xFFFFE082), Color(0xFFF59E0B), Color(0xFFD97706))))
+            .border(
+              1.dp,
+              Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.78f), Color(0xFFB45309).copy(alpha = 0.45f))),
+              planShape,
+            )
+            .clickable(
+              interactionSource = planInteraction,
+              indication = null,
+              role = Role.Button,
+            ) { onPlanTour(selectedDestinationCity) }
+            .padding(horizontal = 16.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.TwoWheeler, null, tint = Color(0xFF0F172A), modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Plan Tour →", color = Color(0xFF0F172A), fontSize = 12.5.sp, fontWeight = FontWeight.Bold, softWrap = false)
           }
         }
       }
     }
+  }
+}
+
+@Composable
+private fun CalendarMetaPill(label: String) {
+  Surface(
+    shape = RoundedCornerShape(999.dp),
+    color = Color(0xFFF5D49B).copy(alpha = 0.38f),
+    border = BorderStroke(0.75.dp, ChampagneGlassTokens.GoldBorder),
+  ) {
+    Text(
+      text = label,
+      fontSize = 10.5.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = Color(0xFF6B4F1D),
+      modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+    )
   }
 }
 
@@ -1595,18 +1708,40 @@ private fun CalendarSettingsDialog(
   var overrideName by remember { mutableStateOf("") }
   var overrideDate by remember { mutableStateOf(LocalDate.now().plusDays(14).toString()) }
   var overrideStatus by remember { mutableStateOf<String?>(null) }
+  var showOverrideForm by remember { mutableStateOf(false) }
 
   AlertDialog(
     onDismissRequest = onDismiss,
+    shape = RoundedCornerShape(24.dp),
+    containerColor = Color.White,
     title = {
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Text("Calendar & Tour Settings", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          Box(
+            modifier = Modifier
+              .size(34.dp)
+              .clip(CircleShape)
+              .background(ChampagneGlassTokens.AmberPillBg)
+              .border(1.dp, ChampagneGlassTokens.GoldBorderStrong, CircleShape),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(Icons.Default.Settings, contentDescription = null, tint = ChampagneGlassTokens.BronzeGold, modifier = Modifier.size(18.dp))
+          }
+          Column {
+            Text("Calendar & Tour Settings", fontWeight = FontWeight.Bold, fontSize = 15.5.sp, color = Color(0xFF0F172A))
+            Text(
+              "Region & weekly off rules",
+              style = MaterialTheme.typography.labelSmall,
+              color = ChampagneGlassTokens.MutedSlate,
+            )
+          }
+        }
         IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-          Icon(Icons.Default.Close, contentDescription = "Close")
+          Icon(Icons.Default.Close, contentDescription = "Close", modifier = Modifier.size(18.dp))
         }
       }
     },
@@ -1615,51 +1750,26 @@ private fun CalendarSettingsDialog(
         modifier = Modifier
           .fillMaxWidth()
           .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          Text("Location & Holiday Region (India)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            regions.forEach { (code, name) ->
-              FilterChip(
-                selected = regionCode == code,
-                onClick = { regionCode = code },
-                label = { Text(name, fontSize = 11.5.sp) },
-              )
-            }
-          }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          Text("Office Weekly Off Preset", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            WorkSchedule.entries.forEach { ws ->
-              FilterChip(
-                selected = workSchedule == ws,
-                onClick = { workSchedule = ws },
-                label = { Text(ws.label, fontSize = 11.5.sp) },
-              )
-            }
-          }
-          if (workSchedule == WorkSchedule.CUSTOM) {
-            FlowRow(
-              horizontalArrangement = Arrangement.spacedBy(4.dp),
-              verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-              DayOfWeek.entries.forEach { dow ->
-                val checked = dow in customOffs
-                FilterChip(
-                  selected = checked,
-                  onClick = {
-                    customOffs = if (checked && customOffs.size > 1) customOffs - dow else customOffs + dow
-                  },
-                  label = { Text(dow.getDisplayName(TextStyle.SHORT, Locale.ENGLISH), fontSize = 10.5.sp) },
+        // 1. Compact Location Strip
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text("Location & Region", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = ChampagneGlassTokens.BronzeGold)
+          LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(regions, key = { it.first }) { (code, name) ->
+              val selected = regionCode == code
+              Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (selected) ChampagneGlassTokens.GoldAccent else Color(0xFFF8FAFC),
+                border = BorderStroke(1.dp, if (selected) ChampagneGlassTokens.GoldAccent else ChampagneGlassTokens.GoldBorder),
+                modifier = Modifier.clickable { regionCode = code },
+              ) {
+                Text(
+                  text = name,
+                  fontSize = 11.5.sp,
+                  fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                  color = if (selected) Color(0xFF0F172A) else Color(0xFF334155),
+                  modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                 )
               }
             }
@@ -1667,37 +1777,116 @@ private fun CalendarSettingsDialog(
         }
 
         RiderDivider()
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          Text("Office Holiday Override", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-          androidx.compose.material3.OutlinedTextField(
-            value = overrideName,
-            onValueChange = { overrideName = it; overrideStatus = null },
-            label = { Text("Holiday Name") },
-            placeholder = { Text("e.g. Company Foundation Day") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-          )
-          androidx.compose.material3.OutlinedTextField(
-            value = overrideDate,
-            onValueChange = { overrideDate = it; overrideStatus = null },
-            label = { Text("Date (yyyy-MM-dd)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-          )
-          overrideStatus?.let {
-            Text(it, fontSize = 11.sp, color = RiderEmerald, fontWeight = FontWeight.SemiBold)
-          }
-          androidx.compose.material3.OutlinedButton(
-            onClick = {
-              if (overrideName.isNotBlank() && overrideDate.trim().length == 10) {
-                onAddOfficeOverride(overrideName, overrideDate, regionCode)
-                overrideStatus = "Added '$overrideName' on $overrideDate"
-                overrideName = ""
-              }
-            },
-            modifier = Modifier.fillMaxWidth(),
+
+        // 2. Compact Weekly Off Preset
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+          Text("Weekly Off Preset", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = ChampagneGlassTokens.BronzeGold)
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            Text("+ Add Office Holiday Override")
+            WorkSchedule.entries.forEach { ws ->
+              val selected = workSchedule == ws
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (selected) ChampagneGlassTokens.AmberPillBg else Color(0xFFF8FAFC),
+                border = BorderStroke(1.dp, if (selected) ChampagneGlassTokens.GoldAccent else ChampagneGlassTokens.GoldBorder),
+                modifier = Modifier.clickable { workSchedule = ws },
+              ) {
+                Text(
+                  text = ws.label,
+                  fontSize = 11.5.sp,
+                  fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                  color = if (selected) ChampagneGlassTokens.BronzeGold else Color(0xFF0F172A),
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+              }
+            }
+          }
+          if (workSchedule == WorkSchedule.CUSTOM) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              DayOfWeek.entries.forEach { dow ->
+                val checked = dow in customOffs
+                Box(
+                  modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (checked) RiderEmerald else Color(0xFFF1F5F9))
+                    .clickable {
+                      customOffs = if (checked && customOffs.size > 1) customOffs - dow else customOffs + dow
+                    },
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Text(
+                    text = dow.getDisplayName(TextStyle.NARROW, Locale.ENGLISH),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (checked) Color.White else ChampagneGlassTokens.MutedSlate,
+                  )
+                }
+              }
+            }
+          }
+        }
+
+        RiderDivider()
+
+        // 3. Collapsible Compact Office Holiday Override
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clickable { showOverrideForm = !showOverrideForm },
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text("Office Holiday Override", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = ChampagneGlassTokens.BronzeGold)
+            Icon(
+              imageVector = if (showOverrideForm) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+              contentDescription = null,
+              tint = ChampagneGlassTokens.MutedSlate,
+              modifier = Modifier.size(18.dp),
+            )
+          }
+          AnimatedVisibility(visible = showOverrideForm) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.OutlinedTextField(
+                  value = overrideName,
+                  onValueChange = { overrideName = it; overrideStatus = null },
+                  label = { Text("Holiday") },
+                  placeholder = { Text("Foundation Day") },
+                  singleLine = true,
+                  modifier = Modifier.weight(1.2f),
+                )
+                androidx.compose.material3.OutlinedTextField(
+                  value = overrideDate,
+                  onValueChange = { overrideDate = it; overrideStatus = null },
+                  label = { Text("yyyy-MM-dd") },
+                  singleLine = true,
+                  modifier = Modifier.weight(1f),
+                )
+              }
+              overrideStatus?.let {
+                Text(it, fontSize = 11.sp, color = RiderEmerald, fontWeight = FontWeight.SemiBold)
+              }
+              androidx.compose.material3.FilledTonalButton(
+                onClick = {
+                  if (overrideName.isNotBlank() && overrideDate.trim().length == 10) {
+                    onAddOfficeOverride(overrideName, overrideDate, regionCode)
+                    overrideStatus = "Added '$overrideName' on $overrideDate"
+                    overrideName = ""
+                  }
+                },
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier.fillMaxWidth().height(36.dp),
+              ) {
+                Text("+ Add Override", fontSize = 12.sp)
+              }
+            }
           }
         }
       }
@@ -1705,211 +1894,170 @@ private fun CalendarSettingsDialog(
     confirmButton = {
       Button(
         onClick = { onApply(regionCode, workSchedule, customOffs) },
-        colors = ButtonDefaults.buttonColors(containerColor = PrimaryIndigo),
+        colors = ButtonDefaults.buttonColors(containerColor = ChampagneGlassTokens.GoldAccent, contentColor = Color(0xFF0F172A)),
+        shape = RoundedCornerShape(999.dp),
       ) {
-        Text("Apply & Scan")
+        Text("Apply & Scan", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) { Text("Cancel") }
+      TextButton(onClick = onDismiss) { Text("Cancel", fontSize = 12.5.sp, color = ChampagneGlassTokens.MutedSlate) }
     },
   )
 }
 
-/**
- * CurvedMonthTrackLayout — Signature my-planner Interactive Curved Dial for 12 Months.
- */
 @Composable
-private fun CurvedMonthTrackLayout(
+private fun YearCalendarGrid(
+  year: Int,
   selectedMonth: Int,
-  onMonthSelected: (Int) -> Unit,
-  modifier: Modifier = Modifier,
+  selectedDate: LocalDate,
+  today: LocalDate,
+  holidaysByDate: Map<LocalDate, List<RegionalHoliday>>,
+  toursByDate: Map<LocalDate, List<Tour>>,
+  onSelectDate: (LocalDate) -> Unit,
+  onSelectMonth: (Int) -> Unit,
 ) {
-  val coroutineScope = rememberCoroutineScope()
-  val density = LocalDensity.current
-  val monthNames = remember { listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec") }
-  val selectedIndex = (selectedMonth - 1).coerceIn(0, 11)
+  val dayInitials = remember { listOf("S", "M", "T", "W", "T", "F", "S") }
+  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    for (rowIdx in 0 until 4) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        for (colIdx in 0 until 3) {
+          val month = rowIdx * 3 + colIdx + 1
+          val ym = YearMonth.of(year, month)
+          val daysInMonth = ym.lengthOfMonth()
+          val firstOffset = ym.atDay(1).dayOfWeek.value % 7
+          val isCurrentSelected = month == selectedMonth
+          val monthHolidays = (1..daysInMonth).count { d -> holidaysByDate.containsKey(ym.atDay(d)) }
+          val monthTours = (1..daysInMonth).any { d -> !toursByDate[ym.atDay(d)].isNullOrEmpty() }
 
-  val itemSpacingDp = 64.dp
-  val itemSpacingPx = with(density) { itemSpacingDp.toPx() }
-  val scrollOffset = remember { Animatable(0f) }
+          Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = Color.White.copy(alpha = 0.88f),
+            border = BorderStroke(
+              width = if (isCurrentSelected) 1.5.dp else 1.dp,
+              color = if (isCurrentSelected) ChampagneGlassTokens.GoldAccent else ChampagneGlassTokens.GoldBorder,
+            ),
+            shadowElevation = if (isCurrentSelected) 3.dp else 1.dp,
+            modifier = Modifier
+              .weight(1f)
+              .clickable { onSelectMonth(month) },
+          ) {
+            Column(
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().height(20.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = Month.of(month).getDisplayName(TextStyle.SHORT, Locale.ENGLISH).uppercase(),
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                  letterSpacing = 0.4.sp,
+                  color = if (isCurrentSelected) ChampagneGlassTokens.BronzeGold else Color(0xFF0F172A),
+                )
+                Row(
+                  horizontalArrangement = Arrangement.spacedBy(3.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  if (monthTours) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(AccentTeal))
+                  }
+                  if (monthHolidays > 0) {
+                    Surface(
+                      shape = RoundedCornerShape(6.dp),
+                      color = Color(0xFFFEE2E2),
+                    ) {
+                      Text(
+                        text = "$monthHolidays",
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFDC2626),
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                      )
+                    }
+                  }
+                }
+              }
 
-  LaunchedEffect(selectedIndex, itemSpacingPx) {
-    val targetOffset = -selectedIndex * itemSpacingPx
-    scrollOffset.animateTo(
-      targetValue = targetOffset,
-      animationSpec = spring(
-        dampingRatio = Spring.DampingRatioMediumBouncy,
-        stiffness = Spring.StiffnessLow,
-      ),
-    )
-  }
+              // Weekday Initials Row (S M T W T F S)
+              Row(modifier = Modifier.fillMaxWidth()) {
+                dayInitials.forEach { ch ->
+                  Text(
+                    text = ch,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    color = ChampagneGlassTokens.MutedSlate,
+                    modifier = Modifier.weight(1f),
+                  )
+                }
+              }
 
-  val minOffsetPx = -11 * itemSpacingPx
-  val maxOffsetPx = 0f
-
-  Box(
-    modifier = modifier
-      .fillMaxSize()
-      .pointerInput(itemSpacingPx) {
-        detectHorizontalDragGestures(
-          onHorizontalDrag = { change, dragAmount ->
-            change.consume()
-            coroutineScope.launch {
-              val newOffset = (scrollOffset.value + dragAmount).coerceIn(minOffsetPx - 80f, maxOffsetPx + 80f)
-              scrollOffset.snapTo(newOffset)
+              // Fixed 6 Week Rows -> uniform mini-month card height
+              for (r in 0 until 6) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                  for (c in 0 until 7) {
+                    val cellIdx = r * 7 + c
+                    val dayNum = cellIdx - firstOffset + 1
+                    if (dayNum in 1..daysInMonth) {
+                      val date = ym.atDay(dayNum)
+                      val isHol = holidaysByDate.containsKey(date)
+                      val isTour = !toursByDate[date].isNullOrEmpty()
+                      val isToday = date == today
+                      val isDateSelected = date == selectedDate
+                      Box(
+                        modifier = Modifier
+                          .weight(1f)
+                          .height(16.dp)
+                          .padding(1.dp)
+                          .clip(RoundedCornerShape(4.dp))
+                          .background(
+                            when {
+                              isHol -> Color(0xFFFEE2E2)
+                              isDateSelected -> Color(0xFFF5D49B).copy(alpha = 0.55f)
+                              isToday -> ChampagneGlassTokens.GoldAccent
+                              isTour -> AccentTeal.copy(alpha = 0.18f)
+                              else -> Color.Transparent
+                            },
+                          )
+                          .clickable { onSelectDate(date) },
+                        contentAlignment = Alignment.Center,
+                      ) {
+                        Text(
+                          text = dayNum.toString(),
+                          fontSize = 7.5.sp,
+                          lineHeight = 9.sp,
+                          softWrap = false,
+                          maxLines = 1,
+                          textAlign = TextAlign.Center,
+                          style = LocalTextStyle.current.copy(
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                          ),
+                          fontWeight = if (isHol || isToday || isDateSelected) FontWeight.Bold else FontWeight.Normal,
+                          color = when {
+                            isHol -> Color(0xFFDC2626)
+                            isToday && !isDateSelected -> Color(0xFF0F172A)
+                            isDateSelected -> ChampagneGlassTokens.BronzeGold
+                            else -> Color(0xFF0F172A)
+                          },
+                        )
+                      }
+                    } else {
+                      Box(modifier = Modifier.weight(1f).height(16.dp))
+                    }
+                  }
+                }
+              }
             }
-          },
-          onDragEnd = {
-            val rawTargetIdx = (-scrollOffset.value / itemSpacingPx).roundToInt()
-            onMonthSelected(rawTargetIdx.coerceIn(0, 11) + 1)
-          },
-        )
-      }
-      .drawBehind {
-        val w = size.width
-        val peakTopY = 16.dp.toPx()
-        val curvature = 16.dp.toPx()
-        val bandHeight = 48.dp.toPx()
-
-        fun getTopY(x: Float): Float {
-          val normX = (x - w / 2f) / (w / 2f)
-          return peakTopY + normX * normX * curvature
-        }
-
-        val steps = 50
-        val bandPath = Path().apply {
-          moveTo(0f, getTopY(0f))
-          for (i in 1..steps) {
-            val x = w * (i.toFloat() / steps)
-            lineTo(x, getTopY(x))
           }
-          for (i in steps downTo 0) {
-            val x = w * (i.toFloat() / steps)
-            lineTo(x, getTopY(x) + bandHeight)
-          }
-          close()
-        }
-        drawPath(bandPath, color = Color.White.copy(alpha = 0.10f))
-
-        val topLinePath = Path().apply {
-          moveTo(0f, getTopY(0f))
-          for (i in 1..steps) {
-            val x = w * (i.toFloat() / steps)
-            lineTo(x, getTopY(x))
-          }
-        }
-        drawPath(topLinePath, color = Color.White.copy(alpha = 0.35f), style = Stroke(width = 1.2.dp.toPx()))
-
-        val bottomLinePath = Path().apply {
-          moveTo(0f, getTopY(0f) + bandHeight)
-          for (i in 1..steps) {
-            val x = w * (i.toFloat() / steps)
-            lineTo(x, getTopY(x) + bandHeight)
-          }
-        }
-        drawPath(bottomLinePath, color = Color.White.copy(alpha = 0.35f), style = Stroke(width = 1.2.dp.toPx()))
-      },
-  ) {
-    Layout(
-      content = {
-        monthNames.forEachIndexed { idx, name ->
-          val monthNum = idx + 1
-          MonthNodeItem(
-            monthName = name,
-            isSelected = monthNum == selectedMonth,
-            onClick = { onMonthSelected(monthNum) },
-          )
-        }
-      },
-    ) { measurables, constraints ->
-      val w = constraints.maxWidth.toFloat()
-      val peakTopYPx = 16.dp.toPx()
-      val bandHeightPx = 48.dp.toPx()
-      val curvaturePx = 16.dp.toPx()
-      val bandCenterPeakY = peakTopYPx + (bandHeightPx / 2f)
-
-      val placeables = measurables.map { it.measure(Constraints()) }
-      layout(constraints.maxWidth, constraints.maxHeight) {
-        placeables.forEachIndexed { idx, placeable ->
-          val itemCenterX = (w / 2f) + (idx * itemSpacingPx) + scrollOffset.value
-          val normX = ((itemCenterX - w / 2f) / (w / 2f)).coerceIn(-1.5f, 1.5f)
-          val itemCenterY = bandCenterPeakY + (normX * normX * curvaturePx)
-          val xPos = (itemCenterX - placeable.width / 2f).roundToInt()
-          val yPos = (itemCenterY - placeable.height / 2f).roundToInt()
-          placeable.placeRelative(x = xPos, y = yPos)
         }
       }
     }
-  }
-}
-
-@Composable
-private fun MonthNodeItem(
-  monthName: String,
-  isSelected: Boolean,
-  onClick: () -> Unit,
-) {
-  Box(
-    modifier = Modifier
-      .size(width = 54.dp, height = 36.dp)
-      .clickable(
-        interactionSource = remember { MutableInteractionSource() },
-        indication = null,
-      ) { onClick() },
-    contentAlignment = Alignment.Center,
-  ) {
-    if (isSelected) {
-      Box(
-        modifier = Modifier
-          .size(width = 54.dp, height = 34.dp)
-          .shadow(8.dp, RoundedCornerShape(16.dp), spotColor = Color(0xFF0077FF).copy(alpha = 0.55f))
-          .clip(RoundedCornerShape(16.dp))
-          .background(Brush.horizontalGradient(listOf(Color(0xFF0D52BE), Color(0xFF0284C7))))
-          .border(1.2.dp, Color.White.copy(alpha = 0.90f), RoundedCornerShape(16.dp)),
-        contentAlignment = Alignment.Center,
-      ) {
-        Text(text = monthName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-      }
-    } else {
-      Box(
-        modifier = Modifier
-          .size(width = 48.dp, height = 30.dp)
-          .clip(RoundedCornerShape(14.dp))
-          .background(Color.White.copy(alpha = 0.12f))
-          .border(0.8.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(14.dp)),
-        contentAlignment = Alignment.Center,
-      ) {
-        Text(text = monthName, color = Color.White.copy(alpha = 0.85f), fontWeight = FontWeight.Medium, fontSize = 12.sp)
-      }
-    }
-  }
-}
-
-@Composable
-private fun HeaderCircleIconButton(
-  icon: ImageVector,
-  contentDescription: String,
-  onClick: () -> Unit,
-) {
-  Box(
-    modifier = Modifier
-      .size(34.dp)
-      .clip(CircleShape)
-      .background(Color.White.copy(alpha = 0.18f))
-      .border(1.dp, Color.White.copy(alpha = 0.40f), CircleShape)
-      .clickable(
-        interactionSource = remember { MutableInteractionSource() },
-        indication = null,
-        onClick = onClick,
-      ),
-    contentAlignment = Alignment.Center,
-  ) {
-    Icon(
-      imageVector = icon,
-      contentDescription = contentDescription,
-      tint = Color.White,
-      modifier = Modifier.size(17.dp),
-    )
   }
 }

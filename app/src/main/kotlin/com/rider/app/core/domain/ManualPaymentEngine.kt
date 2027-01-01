@@ -84,7 +84,10 @@ object ManualPaymentEngine {
     if (target.isVoided) {
       return Result.failure(IllegalStateException("Payment record is already voided."))
     }
-    val cleanReason = reason.trim().ifBlank { "Correction / audited void" }
+    val cleanReason = reason.trim()
+    if (cleanReason.isBlank()) {
+      return Result.failure(IllegalArgumentException("Please enter a reason to void this payment."))
+    }
     return Result.success(
       payments.map {
         if (it.id == paymentId) {

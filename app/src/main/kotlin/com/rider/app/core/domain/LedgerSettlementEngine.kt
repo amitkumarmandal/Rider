@@ -2,6 +2,7 @@ package com.rider.app.core.domain
 
 import com.rider.app.core.model.LedgerEntryType
 import com.rider.app.core.model.LedgerTransaction
+import com.rider.app.core.model.ParticipantAcceptanceStatus
 import com.rider.app.core.model.TourMember
 import kotlin.math.abs
 import kotlin.math.min
@@ -47,8 +48,13 @@ object LedgerSettlementEngine {
     members: List<TourMember>,
     transactions: List<LedgerTransaction>,
   ): LedgerSummary {
+    val eligibleMembers = members.filter { m ->
+      m.acceptanceStatus != ParticipantAcceptanceStatus.DECLINED ||
+        transactions.any { tx -> tx.memberId == m.id || tx.targetMemberId == m.id }
+    }
     val activeMembers =
-      if (members.isNotEmpty()) members
+      if (eligibleMembers.isNotEmpty()) eligibleMembers
+      else if (members.isNotEmpty()) members
       else listOf(TourMember(id = "self", name = "Trip Leader"))
 
     val collected =

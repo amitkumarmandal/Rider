@@ -5,6 +5,10 @@ plugins {
   alias(libs.plugins.ksp)
 }
 
+if (file("google-services.json").exists()) {
+  apply(plugin = "com.google.gms.google-services")
+}
+
 android {
   namespace = "com.rider.app"
   compileSdk = 37
@@ -20,7 +24,8 @@ android {
 
   buildTypes {
     release {
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
   }
@@ -83,6 +88,11 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.commons.net)
   implementation(libs.play.services.location)
+
+  // Firebase (Auth + Firestore)
+  implementation(platform(libs.firebase.bom))
+  implementation(libs.firebase.auth)
+  implementation(libs.firebase.firestore)
 
   // Tooling & Tests
   debugImplementation(libs.androidx.compose.ui.tooling)

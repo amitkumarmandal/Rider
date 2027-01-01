@@ -23,6 +23,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -34,9 +35,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rider.app.core.domain.TourPlanningEngine
 import com.rider.app.core.domain.TourPlanningEngine.matchesListCategory
+import com.rider.app.core.model.GroupPermissions
+import com.rider.app.core.model.GroupRole
 import com.rider.app.core.model.Tour
 import com.rider.app.core.model.TourListCategory
 import com.rider.app.core.model.TourStatus
+import com.rider.app.core.model.UserRole
 import com.rider.app.core.platform.ShareIntents
 import com.rider.app.data.RiderRepository
 import com.rider.app.ui.components.*
@@ -58,6 +62,8 @@ fun TourListScreen(
   val context = LocalContext.current
   val tours by repository.tours.collectAsState()
   val currentUser by repository.currentUser.collectAsState()
+  val activeGroup by repository.activeGroup.collectAsState()
+  val canCreateTour = GroupPermissions.isGroupAdmin(currentUser, activeGroup)
   val scope = rememberCoroutineScope()
   val screenWidthDp = LocalConfiguration.current.screenWidthDp
   val columnCount = if (screenWidthDp >= 640) 2 else 1
@@ -104,119 +110,128 @@ fun TourListScreen(
   Column(
     modifier = Modifier
       .fillMaxSize()
-      .background(MaterialTheme.colorScheme.background),
+      .background(Color.Transparent),
   ) {
-    // Top White Control Strip matching my-planner TourExploreTab
+    // Frosted Pearl-White Control Strip
     Surface(
-      color = MaterialTheme.colorScheme.surface,
+      color = Color.White.copy(alpha = 0.78f),
       modifier = Modifier.fillMaxWidth(),
     ) {
-      Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = RiderSpacing.md, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        // Pill Search Bar + Circular Orange (+) + Circular Indigo Calendar
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+      Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = RiderSpacing.md, vertical = 12.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           Row(
-            modifier = Modifier
-              .weight(1f)
-              .height(46.dp)
-              .clip(RoundedCornerShape(23.dp))
-              .background(MaterialTheme.colorScheme.background)
-              .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(23.dp))
-              .padding(horizontal = 14.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Icon(Icons.Default.Search, contentDescription = "Search", tint = RiderSlate.s400, modifier = Modifier.size(18.dp))
-            BasicTextField(
-              value = searchQuery,
-              onValueChange = { searchQuery = it },
-              textStyle = LocalTextStyle.current.copy(color = MaterialTheme.colorScheme.onSurface, fontSize = 13.5.sp),
-              singleLine = true,
-              cursorBrush = SolidColor(PrimaryIndigo),
-              modifier = Modifier.weight(1f),
-              decorationBox = { inner ->
-                if (searchQuery.isEmpty()) Text("Search here", color = RiderSlate.s400, fontSize = 13.5.sp)
-                inner()
-              },
+            Row(
+              modifier = Modifier
+                .weight(1f)
+                .height(46.dp)
+                .clip(RoundedCornerShape(23.dp))
+                .background(Color.White.copy(alpha = 0.88f))
+                .border(1.dp, ChampagneGlassTokens.GoldBorder, RoundedCornerShape(23.dp))
+                .padding(horizontal = 14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Icon(Icons.Default.Search, contentDescription = "Search", tint = ChampagneGlassTokens.MutedSlate, modifier = Modifier.size(18.dp))
+              BasicTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                textStyle = LocalTextStyle.current.copy(color = ChampagneGlassTokens.HeadingDark, fontSize = 13.5.sp),
+                singleLine = true,
+                cursorBrush = SolidColor(ChampagneGlassTokens.GoldAccent),
+                modifier = Modifier.weight(1f),
+                decorationBox = { inner ->
+                  if (searchQuery.isEmpty()) Text("Search rides, destination...", color = ChampagneGlassTokens.MutedSlate, fontSize = 13.5.sp)
+                  inner()
+                },
+              )
+              if (searchQuery.isNotBlank()) {
+                IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(24.dp)) {
+                  Icon(Icons.Default.Clear, contentDescription = "Clear", tint = ChampagneGlassTokens.MutedSlate, modifier = Modifier.size(16.dp))
+                }
+              }
+            }
+
+            if (canCreateTour) {
+              Box(
+                modifier = Modifier
+                  .size(46.dp)
+                  .shadow(6.dp, CircleShape, ambientColor = ChampagneGlassTokens.GoldAccent.copy(alpha = 0.35f))
+                  .clip(CircleShape)
+                  .background(
+                    Brush.verticalGradient(listOf(Color(0xFFFFE082), Color(0xFFF59E0B), Color(0xFFD97706))),
+                  )
+                  .border(1.dp, Color.White.copy(alpha = 0.72f), CircleShape)
+                  .clickable(onClick = onOpenWizard),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(Icons.Default.Add, contentDescription = "Create Tour", tint = Color(0xFF0F172A), modifier = Modifier.size(22.dp))
+              }
+            }
+
+            Box(
+              modifier = Modifier
+                .size(46.dp)
+                .shadow(4.dp, CircleShape, ambientColor = ChampagneGlassTokens.ShadowAmbient)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.90f))
+                .border(1.dp, ChampagneGlassTokens.GoldBorderStrong, CircleShape)
+                .clickable(onClick = onOpenSmartCalendar),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(Icons.Default.CalendarMonth, contentDescription = "Smart Tour Calendar", tint = ChampagneGlassTokens.BronzeGold, modifier = Modifier.size(21.dp))
+            }
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            TourCategoryChip(
+              label = "My Tours",
+              icon = Icons.Default.Person,
+              selected = onlyMyTours,
+              onClick = { onlyMyTours = !onlyMyTours },
             )
-            if (searchQuery.isNotBlank()) {
-              IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(24.dp)) {
-                Icon(Icons.Default.Clear, contentDescription = "Clear", tint = RiderSlate.s400, modifier = Modifier.size(16.dp))
+            TourCategoryChip(
+              label = "All",
+              icon = Icons.Default.GridView,
+              selected = categoryFilter == TourListCategory.ALL,
+              onClick = { categoryFilter = TourListCategory.ALL },
+            )
+            LazyRow(
+              modifier = Modifier.weight(1f),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              items(categoryChips, key = { it.first.name }) { (cat, icon) ->
+                TourCategoryChip(
+                  label = cat.displayName,
+                  icon = icon,
+                  selected = categoryFilter == cat,
+                  onClick = { categoryFilter = cat },
+                )
               }
             }
           }
-
-          Box(
-            modifier = Modifier
-              .size(46.dp)
-              .clip(CircleShape)
-              .background(ActionOrange)
-              .clickable(onClick = onOpenWizard),
-            contentAlignment = Alignment.Center,
-          ) {
-            Icon(Icons.Default.Add, contentDescription = "Create Tour", tint = Color.White, modifier = Modifier.size(22.dp))
-          }
-
-          Box(
-            modifier = Modifier
-              .size(46.dp)
-              .clip(CircleShape)
-              .background(PrimaryIndigo)
-              .clickable(onClick = onOpenSmartCalendar),
-            contentAlignment = Alignment.Center,
-          ) {
-            Icon(Icons.Default.CalendarMonth, contentDescription = "Smart Tour Calendar", tint = Color.White, modifier = Modifier.size(22.dp))
-          }
         }
-
-        // Category Filter Row: All pinned + horizontal chips
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          TourCategoryChip(
-            label = "My Tours",
-            icon = Icons.Default.Person,
-            selected = onlyMyTours,
-            onClick = { onlyMyTours = !onlyMyTours },
-          )
-          TourCategoryChip(
-            label = "All",
-            icon = Icons.Default.GridView,
-            selected = categoryFilter == TourListCategory.ALL,
-            onClick = { categoryFilter = TourListCategory.ALL },
-          )
-          LazyRow(
-            modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            items(categoryChips, key = { it.first.name }) { (cat, icon) ->
-              TourCategoryChip(
-                label = cat.displayName,
-                icon = icon,
-                selected = categoryFilter == cat,
-                onClick = { categoryFilter = cat },
-              )
-            }
-          }
-        }
+        HorizontalDivider(thickness = 0.75.dp, color = ChampagneGlassTokens.GoldBorder)
       }
     }
-    RiderDivider()
 
     PullToRefreshBox(
       isRefreshing = isRefreshing,
       onRefresh = {
         scope.launch {
           isRefreshing = true
-          delay(450L)
+          repository.attemptFirebaseBackfill()
+          delay(250L)
           isRefreshing = false
         }
       },
@@ -231,18 +246,41 @@ fun TourListScreen(
       ) {
         // Summary KPI Strip
         item(span = { GridItemSpan(columnCount) }) {
-          RiderHairlineCard(radius = RiderRadii.lg, elevation = 1.dp) {
-            Column(modifier = Modifier.padding(RiderSpacing.sm), verticalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
+          Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = ChampagneGlassTokens.CardFill,
+            border = BorderStroke(1.dp, ChampagneGlassTokens.GoldBorder),
+            shadowElevation = 4.dp,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
               Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                Text("Total Trips: ${tours.size}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Text("Includes $cancelledCount cancelled", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Total Trips: ${tours.size}", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = ChampagneGlassTokens.HeadingDark)
+                Surface(
+                  shape = RoundedCornerShape(999.dp),
+                  color = if (lifecycleFilter == TourStatus.CANCELLED) ChampagneGlassTokens.DangerBg else Color.Transparent,
+                  border = if (lifecycleFilter == TourStatus.CANCELLED) BorderStroke(1.dp, ChampagneGlassTokens.DangerBorder) else null,
+                  modifier = if (cancelledCount > 0) {
+                    Modifier.clickable {
+                      lifecycleFilter = if (lifecycleFilter == TourStatus.CANCELLED) null else TourStatus.CANCELLED
+                    }
+                  } else Modifier,
+                ) {
+                  Text(
+                    text = "Includes $cancelledCount cancelled",
+                    fontSize = 11.5.sp,
+                    color = if (lifecycleFilter == TourStatus.CANCELLED) ChampagneGlassTokens.DangerText else ChampagneGlassTokens.MutedSlate,
+                    fontWeight = if (lifecycleFilter == TourStatus.CANCELLED) FontWeight.Bold else FontWeight.Normal,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                  )
+                }
               }
-              Row(horizontalArrangement = Arrangement.spacedBy(RiderSpacing.xs)) {
-                KpiFilterTile("Active", activeCount, RiderAmber, lifecycleFilter == TourStatus.ACTIVE, Modifier.weight(1f)) {
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                KpiFilterTile("Active", activeCount, ChampagneGlassTokens.BronzeGold, lifecycleFilter == TourStatus.ACTIVE, Modifier.weight(1f)) {
                   lifecycleFilter = if (lifecycleFilter == TourStatus.ACTIVE) null else TourStatus.ACTIVE
                 }
                 KpiFilterTile("Planned", plannedCount, Color(0xFF0284C7), lifecycleFilter == TourStatus.PLANNING, Modifier.weight(1f)) {
@@ -267,6 +305,7 @@ fun TourListScreen(
                 searchQuery = ""
                 lifecycleFilter = null
                 categoryFilter = TourListCategory.ALL
+                onlyMyTours = false
               },
             )
           }
@@ -274,9 +313,10 @@ fun TourListScreen(
           items(filteredTours, key = { it.id }) { tour ->
             EditorialTourCard(
               tour = tour,
+              canDelete = canCreateTour,
               onClick = { onOpenTourDetails(tour.id) },
               onShareClick = { shareTextTarget = tour },
-              onDeleteClick = { deleteTarget = tour },
+              onDeleteClick = { if (canCreateTour) deleteTarget = tour },
             )
           }
         }
@@ -287,8 +327,10 @@ fun TourListScreen(
   deleteTarget?.let { target ->
     AlertDialog(
       onDismissRequest = { deleteTarget = null },
-      title = { Text("Delete \"${target.title}\"?") },
-      text = { Text("This performs a soft delete and cleans up any linked personal expense logs.") },
+      containerColor = Color.White,
+      shape = RoundedCornerShape(22.dp),
+      title = { Text("Delete \"${target.title}\"?", fontWeight = FontWeight.Bold, color = ChampagneGlassTokens.HeadingDark) },
+      text = { Text("This performs a soft delete and cleans up any linked personal expense logs.", color = ChampagneGlassTokens.MutedSlate) },
       confirmButton = {
         Button(
           onClick = {
@@ -297,29 +339,41 @@ fun TourListScreen(
               deleteTarget = null
             }
           },
-          colors = ButtonDefaults.buttonColors(containerColor = RiderCrimson),
-        ) { Text("Delete Tour") }
+          colors = ButtonDefaults.buttonColors(containerColor = RiderCrimson, contentColor = Color.White),
+          shape = RoundedCornerShape(999.dp),
+        ) { Text("Delete Tour", fontWeight = FontWeight.Bold) }
       },
-      dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel") } },
+      dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel", color = ChampagneGlassTokens.MutedSlate) } },
     )
   }
 
   shareTextTarget?.let { tour ->
     val formatted = remember(tour) { ShareIntents.formatTourShareText(tour) }
-    ModalBottomSheet(onDismissRequest = { shareTextTarget = null }) {
-      Column(modifier = Modifier.padding(RiderSpacing.lg), verticalArrangement = Arrangement.spacedBy(RiderSpacing.sm)) {
-        Text("Share ${tour.title}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        RiderHairlineCard(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f), elevation = 0.dp) {
-          Text(formatted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(RiderSpacing.sm))
+    ModalBottomSheet(
+      onDismissRequest = { shareTextTarget = null },
+      containerColor = ChampagneGlassTokens.BgTop,
+      scrimColor = ChampagneGlassTokens.HeadingDark.copy(alpha = 0.30f),
+    ) {
+      Column(
+        modifier = Modifier.navigationBarsPadding().padding(RiderSpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(RiderSpacing.sm),
+      ) {
+        Text("Share ${tour.title}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ChampagneGlassTokens.HeadingDark)
+        RiderHairlineCard(containerColor = ChampagneGlassTokens.CardBgStrong, elevation = 0.dp) {
+          Text(formatted, style = MaterialTheme.typography.bodySmall, color = ChampagneGlassTokens.HeadingDark, modifier = Modifier.padding(RiderSpacing.sm))
         }
         Button(
           onClick = {
             ShareIntents.shareFormattedToWhatsApp(context, formatted)
             shareTextTarget = null
           },
+          colors = ButtonDefaults.buttonColors(
+            containerColor = ChampagneGlassTokens.GoldAccent,
+            contentColor = ChampagneGlassTokens.HeadingDark,
+          ),
           shape = RoundedCornerShape(RiderRadii.pill),
           modifier = Modifier.fillMaxWidth(),
-        ) { Text("Send via WhatsApp / Share Sheet") }
+        ) { Text("Send via WhatsApp / Share Sheet", fontWeight = FontWeight.Bold) }
       }
     }
   }
@@ -328,13 +382,15 @@ fun TourListScreen(
 @Composable
 private fun EditorialTourCard(
   tour: Tour,
+  canDelete: Boolean,
   onClick: () -> Unit,
   onShareClick: () -> Unit,
   onDeleteClick: () -> Unit,
 ) {
   val budget = TourPlanningEngine.computeBudgetSummary(tour)
   val (days, _) = TourPlanningEngine.computeDaysNights(tour.startDateIso, tour.endDateIso)
-  val membersCount = tour.members.size.coerceAtLeast(tour.capacity)
+  val joinedCount = tour.members.size
+  val capacityCount = tour.capacity.coerceAtLeast(joinedCount)
 
   val countdownText = remember(tour.startDateIso, tour.endDateIso, tour.status) {
     when (tour.status) {
@@ -367,10 +423,12 @@ private fun EditorialTourCard(
     }.getOrDefault("${tour.startDateIso} • $days Days")
   }
 
-  RiderHairlineCard(
+  Surface(
     onClick = onClick,
-    radius = RiderRadii.xl,
-    elevation = 3.dp,
+    shape = RoundedCornerShape(22.dp),
+    color = Color.White.copy(alpha = 0.86f),
+    border = BorderStroke(1.dp, ChampagneGlassTokens.GoldBorder),
+    shadowElevation = 6.dp,
     modifier = Modifier.fillMaxWidth(),
   ) {
     Column {
@@ -424,15 +482,17 @@ private fun EditorialTourCard(
           ) {
             Icon(Icons.Default.Share, contentDescription = "Share", tint = RiderSlate.s600, modifier = Modifier.size(16.dp))
           }
-          Box(
-            modifier = Modifier
-              .size(34.dp)
-              .clip(CircleShape)
-              .background(Color.White.copy(alpha = 0.92f))
-              .clickable(onClick = onDeleteClick),
-            contentAlignment = Alignment.Center,
-          ) {
-            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = RiderCrimson, modifier = Modifier.size(16.dp))
+          if (canDelete) {
+            Box(
+              modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.92f))
+                .clickable(onClick = onDeleteClick),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(Icons.Default.Delete, contentDescription = "Delete", tint = RiderCrimson, modifier = Modifier.size(16.dp))
+            }
           }
         }
 
@@ -470,16 +530,16 @@ private fun EditorialTourCard(
 
         Surface(
           shape = RoundedCornerShape(8.dp),
-          color = MaterialTheme.colorScheme.surfaceVariant,
-          border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+          color = ChampagneGlassTokens.AmberPillBg,
+          border = BorderStroke(0.5.dp, ChampagneGlassTokens.GoldBorder),
         ) {
           Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
           ) {
-            Icon(Icons.Default.DateRange, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
-            Text(formattedDateRange, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+            Icon(Icons.Default.DateRange, contentDescription = null, tint = ChampagneGlassTokens.BronzeGold, modifier = Modifier.size(13.dp))
+            Text(formattedDateRange, fontSize = 11.5.sp, color = ChampagneGlassTokens.HeadingDark, fontWeight = FontWeight.SemiBold)
           }
         }
 
@@ -490,16 +550,16 @@ private fun EditorialTourCard(
         ) {
           Surface(
             shape = RoundedCornerShape(8.dp),
-            color = MaterialTheme.colorScheme.background,
-            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+            color = Color.White.copy(alpha = 0.85f),
+            border = BorderStroke(0.75.dp, ChampagneGlassTokens.GoldBorder),
           ) {
             Row(
               modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-              Icon(Icons.Default.People, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
-              Text("$membersCount ${if (membersCount == 1) "Member" else "Members"}", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+              Icon(Icons.Default.People, contentDescription = null, tint = ChampagneGlassTokens.BronzeGold, modifier = Modifier.size(12.dp))
+              Text("$joinedCount/$capacityCount Riders", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = ChampagneGlassTokens.HeadingDark)
             }
           }
 

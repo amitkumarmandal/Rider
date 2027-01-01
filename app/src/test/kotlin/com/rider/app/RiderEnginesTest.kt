@@ -419,4 +419,264 @@ class RiderEnginesTest {
     val endedVisible = LiveRideTelemetryRules.filterOptedInParticipantBeacons(activeTour.copy(status = TourStatus.COMPLETED), beacons)
     assertTrue(endedVisible.isEmpty())
   }
+
+  @Test
+  fun groupAdminRules_allowsAddAndDeleteWhileEnforcingAtLeastOneAdmin() {
+    val superAdmin = RiderUser("u_super", "Super", "s@r.in", "1", role = UserRole.ADMIN, isSuperAdmin = true)
+    val admin1 = RiderUser("u_a1", "Amit", "a1@r.in", "2", role = UserRole.ADMIN)
+    val admin2 = RiderUser("u_a2", "Rohan", "a2@r.in", "3", role = UserRole.MEMBER)
+    val member = RiderUser("u_m1", "Sneha", "m1@r.in", "4", role = UserRole.MEMBER)
+
+    val group = RiderGroup(
+      id = "grp_1",
+      name = "Kolkata Riders",
+      description = "Test",
+      assignedAdminId = admin1.id,
+      assignedAdminName = admin1.name,
+      adminIds = listOf(admin1.id),
+      adminNames = listOf(admin1.name),
+      namedDatabaseId = "rider-kolkata",
+      memberIds = listOf(admin1.id),
+    )
+
+    // Non-Super Admin cannot add or remove Group Admin
+    assertTrue(GroupAdminRules.addAdmin(member, group, admin2).isFailure)
+    assertTrue(GroupAdminRules.removeAdmin(admin1, group, admin1.id).isFailure)
+
+    // Cannot remove the last remaining Group Admin
+    val lastErr = GroupAdminRules.removeAdmin(superAdmin, group, admin1.id)
+    assertTrue(lastErr.isFailure)
+
+    // Super Admin adds second Group Admin
+    val withTwo = GroupAdminRules.addAdmin(superAdmin, group, admin2).getOrThrow()
+    assertEquals(listOf(admin1.id, admin2.id), withTwo.allAdminIds())
+    assertTrue(admin2.id in withTwo.memberIds)
+
+    // Super Admin deletes primary admin -> remaining admin promoted cleanly
+    val afterDelete = GroupAdminRules.removeAdmin(superAdmin, withTwo, admin1.id).getOrThrow()
+    assertEquals(listOf(admin2.id), afterDelete.allAdminIds())
+    assertEquals(admin2.id, afterDelete.assignedAdminId)
+    assertEquals(admin2.name, afterDelete.assignedAdminName)
+
+    // Deleting the remaining single admin is still blocked
+    assertTrue(GroupAdminRules.removeAdmin(superAdmin, afterDelete, admin2.id).isFailure)
+  }
+
+  @Test
+  fun googleServicesJsonParser_extractsDynamicGroupCredentials() {
+    val sample = """
+      {
+        "project_info": {
+          "project_id": "rider-kolkata-group",
+          "firebase_url": "https://rider-kolkata-group-default-rtdb.asia-southeast1.firebasedatabase.app",
+          "storage_bucket": "rider-kolkata-group.firebasestorage.app"
+        },
+        "client": [
+          {
+            "client_info": {
+              "mobilesdk_app_id": "1:999888777:android:abc123def456",
+              "android_client_info": { "package_name": "com.rider.app" }
+            },
+            "api_key": [{ "current_key": "AIzaSyTestGroupKey123" }]
+          }
+        ]
+      }
+    """.trimIndent()
+
+    val parsed = com.rider.app.core.database.GoogleServicesJsonParser.parse(sample).getOrThrow()
+    assertEquals("rider-kolkata-group", parsed.projectId)
+    assertEquals("1:999888777:android:abc123def456", parsed.appId)
+    assertEquals("AIzaSyTestGroupKey123", parsed.apiKey)
+    assertEquals("https://rider-kolkata-group-default-rtdb.asia-southeast1.firebasedatabase.app", parsed.realtimeDbUrl)
+    assertEquals("rider-kolkata-group.firebasestorage.app", parsed.storageBucket)
+
+    assertTrue(com.rider.app.core.database.GoogleServicesJsonParser.parse("{}").isFailure)
+  }
+
+  @Test
+  fun groupPermissions_superAdminRequiresExplicitGroupAdminAssignment() {
+    val superAdmin = RiderUser("u_super", "Super", "s@r.in", "7278767163", role = UserRole.MEMBER, isSuperAdmin = true)
+    val otherAdmin = RiderUser("u_a1", "Amit", "a@r.in", "9800000001", role = UserRole.ADMIN)
+    val groupWithoutSuper = RiderGroup(
+      id = "g1",
+      name = "G1",
+      description = "D",
+      assignedAdminId = otherAdmin.id,
+      assignedAdminName = otherAdmin.name,
+      adminIds = listOf(otherAdmin.id),
+      adminNames = listOf(otherAdmin.name),
+      namedDatabaseId = "db1",
+    )
+    assertFalse(GroupPermissions.isGroupAdmin(superAdmin, groupWithoutSuper))
+    assertFalse(GroupPermissions.hasAnyGroupAdminAccess(superAdmin, listOf(groupWithoutSuper)))
+    assertEquals(GroupRole.SUPER_ADMIN, GroupPermissions.effectiveRole(superAdmin, groupWithoutSuper))
+
+    val groupWithSuper = groupWithoutSuper.copy(adminIds = listOf(otherAdmin.id, superAdmin.id))
+    assertTrue(GroupPermissions.isGroupAdmin(superAdmin, groupWithSuper))
+    assertTrue(GroupPermissions.hasAnyGroupAdminAccess(superAdmin, listOf(groupWithSuper)))
+    assertEquals(GroupRole.GROUP_ADMIN, GroupPermissions.effectiveRole(superAdmin, groupWithSuper))
+  }
+
+  @Test
+  fun computeBudgetSummary_dividesByActualMembersWhenNonEmpty() {
+    val tour = Tour(
+      id = "t_pax",
+      title = "Budget Split",
+      origin = "Kolkata",
+      destination = "Digha",
+      startDateIso = "2026-06-01",
+      endDateIso = "2026-06-03",
+      capacity = 10,
+      members = listOf(
+        TourMember("u1", "Amit", role = MemberRole.LEADER),
+        TourMember("u2", "Rohan"),
+      ),
+      travelLegs = listOf(TravelLeg("l1", "Kolkata", "Digha", TransitMode.CAR, fareInr = 4000, isIncluded = true)),
+      hotels = listOf(HotelStay("h1", "Hotel", nights = 2, nightlyRateInr = 2000, roomCount = 1, isIncluded = true)),
+    )
+    val summary = TourPlanningEngine.computeBudgetSummary(tour)
+    assertEquals(8000, summary.travelInr + summary.lodgingInr)
+    assertEquals(summary.totalInr / 2, summary.perPersonInr)
+  }
+
+  @Test
+  fun groupPermissions_perGroupIsolation_enforcesGroupSpecificAdminList() {
+    val adminA = RiderUser("u_a1", "Admin A", "a@r.in", "9800000001", role = UserRole.ADMIN)
+    val groupA = RiderGroup(
+      id = "g_a",
+      name = "Group A",
+      description = "Alpha",
+      assignedAdminId = adminA.id,
+      assignedAdminName = adminA.name,
+      adminIds = listOf(adminA.id),
+      adminNames = listOf(adminA.name),
+      namedDatabaseId = "db_a",
+    )
+    val groupB = RiderGroup(
+      id = "g_b",
+      name = "Group B",
+      description = "Beta",
+      assignedAdminId = "u_other",
+      assignedAdminName = "Other Admin",
+      adminIds = listOf("u_other"),
+      adminNames = listOf("Other Admin"),
+      namedDatabaseId = "db_b",
+    )
+    assertTrue(GroupPermissions.isGroupAdmin(adminA, groupA))
+    assertFalse(GroupPermissions.isGroupAdmin(adminA, groupB))
+    assertTrue(GroupPermissions.hasAnyGroupAdminAccess(adminA, listOf(groupA, groupB)))
+    assertFalse(GroupPermissions.hasAnyGroupAdminAccess(adminA, listOf(groupB)))
+  }
+
+  @Test
+  fun chatModeration_enforcesSlowModeAndLongestFirstMasking() {
+    val sender = RiderUser("u_m1", "Rohan", "r@r.in", "9800000002", role = UserRole.MEMBER)
+    val mod = ChatModerationConfig(
+      chatEnabled = true,
+      slowModeSeconds = 15,
+      blockedKeywords = listOf("bad", "badword"),
+      keywordAction = com.rider.app.core.model.KeywordModerationAction.MASK_KEYWORDS,
+    )
+    val (masked, flagged) = com.rider.app.core.domain.ChatModerationEngine
+      .moderateTextOnly("hello badword and bad", isGroupAdmin = false, moderation = mod)
+      .getOrThrow()
+    assertTrue(flagged)
+    assertEquals("hello *** and ***", masked)
+
+    val rejected = com.rider.app.core.domain.ChatModerationEngine.evaluateAndBuildMessage(
+      groupId = "g1",
+      roomId = "r1",
+      roomTitle = "Club Lounge",
+      sender = sender,
+      isGroupAdmin = false,
+      rawText = "Testing slow mode",
+      mentionedNames = emptyList(),
+      replyTo = null,
+      moderation = mod,
+      nowEpochMs = 20_000L,
+      lastSenderMessageEpochMs = 10_000L,
+    )
+    assertTrue(rejected is com.rider.app.core.model.ChatSendResult.Rejected)
+
+    val allowed = com.rider.app.core.domain.ChatModerationEngine.evaluateAndBuildMessage(
+      groupId = "g1",
+      roomId = "r1",
+      roomTitle = "Club Lounge",
+      sender = sender,
+      isGroupAdmin = false,
+      rawText = "Testing after cooldown",
+      mentionedNames = emptyList(),
+      replyTo = null,
+      moderation = mod,
+      nowEpochMs = 30_000L,
+      lastSenderMessageEpochMs = 10_000L,
+    )
+    assertTrue(allowed is com.rider.app.core.model.ChatSendResult.Sent)
+  }
+
+  @Test
+  fun manualPaymentEngine_voidPayment_rejectsBlankReasonAndVoidsWithReason() {
+    val rec = com.rider.app.core.model.ManualPaymentRecord(
+      id = "p1",
+      memberId = "u1",
+      memberName = "Ayan",
+      amountInr = 1500,
+      paymentDateIso = "2026-05-01",
+      method = com.rider.app.core.model.PaymentMethod.UPI,
+      notes = "",
+      recordedById = "u_admin",
+      recordedByName = "Admin",
+      timestampEpochMs = 1000L,
+    )
+    val rejected = com.rider.app.core.domain.ManualPaymentEngine.voidPayment(
+      payments = listOf(rec),
+      paymentId = "p1",
+      reason = "   ",
+      voidedByName = "Admin",
+    )
+    assertTrue(rejected.isFailure)
+
+    val voidedList = com.rider.app.core.domain.ManualPaymentEngine.voidPayment(
+      payments = listOf(rec),
+      paymentId = "p1",
+      reason = "Duplicate entry",
+      voidedByName = "Admin",
+      nowEpochMs = 5000L,
+    ).getOrThrow()
+    assertTrue(voidedList.first().isVoided)
+    assertEquals("Duplicate entry", voidedList.first().voidReason)
+    assertEquals(5000L, voidedList.first().voidedAtEpochMs)
+  }
+
+  @Test
+  fun ledgerSettlementEngine_excludesDeclinedMembersWithNoActivity() {
+    val members = listOf(
+      TourMember("m1", "Amit", role = MemberRole.LEADER, acceptanceStatus = com.rider.app.core.model.ParticipantAcceptanceStatus.ACCEPTED),
+      TourMember("m2", "Rohan", role = MemberRole.MEMBER, acceptanceStatus = com.rider.app.core.model.ParticipantAcceptanceStatus.ACCEPTED),
+      TourMember("m3", "Vikram", role = MemberRole.MEMBER, acceptanceStatus = com.rider.app.core.model.ParticipantAcceptanceStatus.DECLINED),
+    )
+    val txs = listOf(
+      com.rider.app.core.model.LedgerTransaction(
+        id = "tx1",
+        title = "Group Fund",
+        amountInr = 3000,
+        type = com.rider.app.core.model.LedgerEntryType.CONTRIBUTION,
+        memberId = "m1",
+        timestampEpochMs = 1000L,
+      ),
+      com.rider.app.core.model.LedgerTransaction(
+        id = "tx2",
+        title = "Highway Fuel",
+        amountInr = 3000,
+        type = com.rider.app.core.model.LedgerEntryType.FUND_EXPENSE,
+        expenseCategory = com.rider.app.core.model.ExpenseCategory.TRAVEL,
+        memberId = "m1",
+        timestampEpochMs = 2000L,
+      ),
+    )
+    val summary = LedgerSettlementEngine.calculate(members, txs)
+    assertEquals(2, summary.memberBalances.size)
+    assertEquals(1500, summary.memberBalances.first().equalShareInr)
+    assertFalse(summary.memberBalances.any { it.memberId == "m3" })
+  }
 }

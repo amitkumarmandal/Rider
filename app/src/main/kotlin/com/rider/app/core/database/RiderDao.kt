@@ -123,6 +123,9 @@ interface RiderDao {
   @Query("SELECT * FROM chat_messages ORDER BY createdAtEpochMs ASC")
   fun observeChatMessages(): Flow<List<ChatMessageEntity>>
 
+  @Query("SELECT * FROM chat_messages")
+  suspend fun getAllChatMessagesOnce(): List<ChatMessageEntity>
+
   @Query("SELECT COUNT(*) FROM chat_messages")
   suspend fun countChatMessages(): Int
 
@@ -144,4 +147,25 @@ interface RiderDao {
 
   @Query("UPDATE sync_outbox SET syncState = :newState WHERE outboxKey IN (:keys)")
   suspend fun updateOutboxState(keys: List<String>, newState: String)
+
+  @Query("DELETE FROM tours")
+  suspend fun deleteAllTours()
+
+  @Query("DELETE FROM polls")
+  suspend fun deleteAllPolls()
+
+  @Query("DELETE FROM chat_messages")
+  suspend fun deleteAllChatMessages()
+
+  @Query("DELETE FROM media_folders")
+  suspend fun deleteAllMediaFolders()
+
+  @Query("DELETE FROM media_items")
+  suspend fun deleteAllMediaItems()
+
+  @Query("DELETE FROM personal_expenses")
+  suspend fun deleteAllPersonalExpenses()
+
+  @Query("DELETE FROM sync_outbox")
+  suspend fun deleteAllOutbox()
 }

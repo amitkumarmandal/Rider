@@ -2,8 +2,12 @@ package com.rider.app.core.platform
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Shader
 import android.graphics.pdf.PdfDocument
 import androidx.core.content.FileProvider
 import com.rider.app.core.domain.TourPlanningEngine
@@ -41,12 +45,12 @@ object TourPdfExporter {
     var y = MARGIN + 10f
 
     val titlePaint = Paint().apply {
-      color = Color.parseColor("#0F4C5C")
+      color = Color.parseColor("#0F172A")
       textSize = 20f
       isFakeBoldText = true
     }
     val headingPaint = Paint().apply {
-      color = Color.parseColor("#1E293B")
+      color = Color.parseColor("#B47B2B")
       textSize = 13f
       isFakeBoldText = true
     }
@@ -59,7 +63,7 @@ object TourPdfExporter {
       textSize = 9.5f
     }
     val linePaint = Paint().apply {
-      color = Color.parseColor("#CBD5E1")
+      color = Color.parseColor("#E5D5B5")
       strokeWidth = 1f
     }
 
@@ -184,5 +188,139 @@ object TourPdfExporter {
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(intent, "Share A4 PDF Voucher"))
+  }
+
+  /**
+   * Generates a high-resolution Pearl-White & Champagne-Gold JPEG summary poster
+   * matching my-planner's `TourPlannerPdfHelper.generateTourImage`.
+   */
+  fun exportSummaryImage(
+    context: Context,
+    tour: Tour,
+    options: ShareExportOptions,
+  ): File {
+    val lines = buildList {
+      val (days, nights) = TourPlanningEngine.computeDaysNights(tour.startDateIso, tour.endDateIso)
+      val budget = TourPlanningEngine.computeBudgetSummary(tour)
+      add("SECTION:${tour.origin} → ${tour.destination}  •  ${days}D / ${nights}N  •  ${tour.startDateIso} to ${tour.endDateIso}")
+      add("Estimate: ₹${budget.totalInr} total (₹${budget.perPersonInr}/rider) • ${tour.transitMode.displayName}")
+      if (options.includeMembers && tour.members.isNotEmpty()) {
+        add("SECTION:Convoy Riders (${tour.members.size})")
+        tour.members.take(10).forEach { add("• ${it.name} (${it.role.displayName})") }
+      }
+      if (options.includeTravel && tour.travelLegs.isNotEmpty()) {
+        add("SECTION:Travel & Route")
+        tour.travelLegs.filter { it.isIncluded }.take(8).forEach {
+          add("• ${it.from} → ${it.to} (${it.mode.displayName}) • ${it.distanceKm} km • ₹${it.fareInr}")
+        }
+      }
+      if (options.includeHotels && tour.hotels.isNotEmpty()) {
+        add("SECTION:Stays & Lodging")
+        tour.hotels.filter { it.isIncluded }.take(6).forEach {
+          add("• ${it.hotelName} (${it.nights}N @ ₹${it.nightlyRateInr}/N, ${it.mealPlan.code})")
+        }
+      }
+      if (options.includeSpots && tour.spots.isNotEmpty()) {
+        add("SECTION:Sightseeing Highlights")
+        tour.spots.filter { it.isIncluded }.take(10).forEach {
+          add("• Day ${it.assignedDay}: ${it.name} (★${it.rating})")
+        }
+      }
+      if (options.includeItinerary && tour.itinerary.isNotEmpty()) {
+        add("SECTION:Itinerary")
+        tour.itinerary.filter { it.isIncluded }.sortedWith(compareBy({ it.dayNumber }, { it.timeSlot })).take(14).forEach {
+          add("• Day ${it.dayNumber} ${it.timeSlot} — ${it.title}")
+        }
+      }
+      if (options.includeOtherExpenses) {
+        add("SECTION:Budget Breakdown")
+        add("• Lodging: ₹${budget.lodgingInr} | Food: ₹${budget.foodInr} | Travel: ₹${budget.travelInr} | Other: ₹${budget.otherInr}")
+      }
+    }
+
+    val width = 1080
+    val height = (260 + lines.sumOf { if (it.startsWith("SECTION:")) 52 else 36 }).coerceIn(720, 3200)
+    val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    val bgPaint = Paint().apply {
+      shader = LinearGradient(
+        0f,
+        0f,
+        0f,
+        height.toFloat(),
+        Color.parseColor("#FDFBF7"),
+        Color.parseColor("#F5EFE6"),
+        Shader.TileMode.CLAMP,
+      )
+    }
+    c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+
+    val headerPaint = Paint().apply {
+      color = Color.parseColor("#0F172A")
+      textSize = 42f
+      isFakeBoldText = true
+      isAntiAlias = true
+    }
+    val subPaint = Paint().apply {
+      color = Color.parseColor("#B47B2B")
+      textSize = 24f
+      isFakeBoldText = true
+      isAntiAlias = true
+    }
+    val secPaint = Paint().apply {
+      color = Color.parseColor("#B47B2B")
+      textSize = 26f
+      isFakeBoldText = true
+      isAntiAlias = true
+    }
+    val txtPaint = Paint().apply {
+      color = Color.parseColor("#1E293B")
+      textSize = 23f
+      isAntiAlias = true
+    }
+    val linePaint = Paint().apply {
+      color = Color.parseColor("#E5D5B5")
+      strokeWidth = 2f
+    }
+
+    var y = 78f
+    c.drawText("RIDER CLUB • TOUR PLAN", 56f, y, subPaint)
+    y += 52f
+    c.drawText(tour.title.take(36), 56f, y, headerPaint)
+    y += 28f
+    c.drawLine(56f, y, width - 56f, y, linePaint)
+    y += 38f
+
+    lines.forEach { raw ->
+      if (y > height - 48f) return@forEach
+      if (raw.startsWith("SECTION:")) {
+        y += 14f
+        c.drawText(raw.removePrefix("SECTION:"), 56f, y, secPaint)
+        y += 34f
+      } else {
+        c.drawText(raw.take(72), 68f, y, txtPaint)
+        y += 34f
+      }
+    }
+
+    val exportDir = File(context.cacheDir, "shared_images").apply { mkdirs() }
+    val safeName = tour.title.replace(Regex("[^A-Za-z0-9_-]"), "_").take(36)
+    val outFile = File(exportDir, "Rider_${safeName}_Plan.jpg")
+    FileOutputStream(outFile).use { fos ->
+      bmp.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+    }
+    bmp.recycle()
+    return outFile
+  }
+
+  fun shareImageFile(context: Context, imageFile: File, title: String) {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", imageFile)
+    val intent = Intent(Intent.ACTION_SEND).apply {
+      type = "image/jpeg"
+      putExtra(Intent.EXTRA_STREAM, uri)
+      putExtra(Intent.EXTRA_SUBJECT, "$title - Rider Plan Card")
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, "Share Tour Summary Image"))
   }
 }

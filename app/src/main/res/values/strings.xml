@@ -1,3 +1,16 @@
 <resources>
     <string name="app_name">Rider</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_calendar">Calendar</string>
+    <string name="nav_tours">Tours</string>
+    <string name="nav_chat">Chat</string>
+    <string name="nav_polls">Polls</string>
+    <string name="nav_media">Media</string>
+    <string name="action_edit_plan">Edit plan</string>
+    <string name="action_share">Share</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_end_ride">End Ride</string>
+    <string name="action_sos">Emergency SOS</string>
+    <string name="action_dial_112">Dial 112</string>
 </resources>

@@ -1,0 +1,105 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && request.auth.token.superAdmin == true;
+    }
+
+    function groupDoc(groupId) {
+      return get(/databases/$(database)/documents/app_rider_groups/$(groupId)).data;
+    }
+
+    function isGroupMember(groupId) {
+      return isSignedIn() && (
+        isSuperAdmin() ||
+        request.auth.uid in groupDoc(groupId).memberIds ||
+        request.auth.uid in groupDoc(groupId).adminIds
+      );
+    }
+
+    function isGroupAdmin(groupId) {
+      return isSignedIn() && (
+        isSuperAdmin() ||
+        request.auth.uid in groupDoc(groupId).adminIds ||
+        request.auth.uid == groupDoc(groupId).assignedAdminId ||
+        request.auth.token.groupAdmin == true
+      );
+    }
+
+    function isAdminForUser(userData) {
+      return isSignedIn() && (
+        request.auth.token.groupAdmin == true ||
+        (userData.groupIds is list && userData.groupIds.size() > 0 && isGroupAdmin(userData.groupIds[0]))
+      );
+    }
+
+    match /app_users/{userId} {
+      // S6: Limit reads to self, shared-group admins, and Super Admin
+      allow read: if isSuperAdmin() || (
+        isSignedIn() && (request.auth.uid == userId || isAdminForUser(resource.data))
+      );
+      // F1/S5: Self-registration creates only own doc as PENDING + MEMBER + non-SuperAdmin
+      allow create: if isSuperAdmin() || (
+        isSignedIn() &&
+        request.auth.uid == userId &&
+        request.resource.data.status == 'PENDING' &&
+        request.resource.data.role == 'MEMBER' &&
+        request.resource.data.isSuperAdmin == false
+      );
+      allow delete: if isSuperAdmin();
+      // S5: Top-level privileged fields cannot be modified by self
+      allow update: if isSuperAdmin() || (
+        isSignedIn() &&
+        request.auth.uid == userId &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'isSuperAdmin', 'status', 'groupIds'])
+      ) || (
+        isAdminForUser(resource.data) &&
+        resource.data.isSuperAdmin == false &&
+        request.resource.data.isSuperAdmin == false
+      );
+    }
+
+    match /app_rider_groups/{groupId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isSuperAdmin();
+    }
+
+    match /groups/{groupId} {
+      allow read: if isGroupMember(groupId);
+
+      match /tours/{tourId} {
+        allow read: if isGroupMember(groupId);
+        allow create, update, delete: if isGroupAdmin(groupId);
+      }
+
+      match /polls/{pollId} {
+        allow read: if isGroupMember(groupId);
+        allow create, update, delete: if isGroupAdmin(groupId);
+
+        // Separate vote document per user prevents concurrent overwrite races
+        match /votes/{voterId} {
+          allow read: if isGroupMember(groupId);
+          allow create, update: if isGroupMember(groupId) && request.auth.uid == voterId;
+          allow delete: if isGroupAdmin(groupId) || (isGroupMember(groupId) && request.auth.uid == voterId);
+        }
+      }
+
+      match /chat_messages/{messageId} {
+        allow read: if isGroupMember(groupId);
+        allow create: if isGroupMember(groupId);
+        allow update, delete: if isGroupAdmin(groupId) || (
+          isGroupMember(groupId) && resource.data.senderId == request.auth.uid
+        );
+      }
+
+      match /live_locations/{memberId} {
+        allow read: if isGroupMember(groupId);
+        allow create, update, delete: if isGroupMember(groupId) && request.auth.uid == memberId;
+      }
+    }
+  }
+}

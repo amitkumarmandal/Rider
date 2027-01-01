@@ -77,12 +77,15 @@ object TourPlanningEngine {
     CityMeta("Delhi", "Delhi", 28.6139, 77.2090, true, true, TourTheme.CITY, "Northern Gateway", listOf("India Gate", "Qutub Minar")),
   )
 
-  fun findCity(query: String): CityMeta {
+  fun findCityOrNull(query: String): CityMeta? {
     val trimmed = query.trim()
-    return cityCatalog.firstOrNull { it.name.equals(trimmed, ignoreCase = true) }
-      ?: cityCatalog.firstOrNull { it.name.contains(trimmed, ignoreCase = true) }
-      ?: cityCatalog.first()
+    if (trimmed.isBlank()) return null
+    val base = trimmed.substringBefore(",").trim()
+    return cityCatalog.firstOrNull { it.name.equals(trimmed, ignoreCase = true) || it.name.equals(base, ignoreCase = true) }
+      ?: cityCatalog.firstOrNull { it.name.contains(base, ignoreCase = true) }
   }
+
+  fun findCity(query: String): CityMeta = findCityOrNull(query) ?: cityCatalog.first()
 
   fun searchCities(query: String): List<CityMeta> {
     if (query.isBlank()) return cityCatalog.take(8)
@@ -105,8 +108,9 @@ object TourPlanningEngine {
   }
 
   fun isTransitModeAvailable(mode: TransitMode, origin: String, destination: String): Pair<Boolean, String?> {
-    val o = findCity(origin)
-    val d = findCity(destination)
+    val o = findCityOrNull(origin)
+    val d = findCityOrNull(destination)
+    if (o == null || d == null) return true to null
     return when (mode) {
       TransitMode.FLIGHT ->
         if (o.hasAirport && d.hasAirport) true to null
@@ -194,7 +198,7 @@ object TourPlanningEngine {
   }
 
   fun computeBudgetSummary(tour: Tour): BudgetBreakdown {
-    val pax = tour.members.size.coerceAtLeast(tour.capacity).coerceAtLeast(1)
+    val pax = if (tour.members.isNotEmpty()) tour.members.size else tour.capacity.coerceAtLeast(1)
     val (_, nights) = computeDaysNights(tour.startDateIso, tour.endDateIso)
 
     val lodging =
@@ -315,16 +319,31 @@ object TourPlanningEngine {
     useAiEnrichment: Boolean,
     refinePrompt: String? = null,
   ): Tour {
-    val originMeta = findCity(draft.origin)
-    val destMeta = findCity(draft.destination)
+    val originMeta = findCityOrNull(draft.origin)
+    val destMeta = findCityOrNull(draft.destination)
+    val originName = draft.origin.trim().ifBlank { originMeta?.name ?: "Origin" }
+    val destName = draft.destination.trim().ifBlank { destMeta?.name ?: "Destination" }
+    val oLat = if (draft.originLat != 0.0) draft.originLat else (originMeta?.lat ?: 0.0)
+    val oLng = if (draft.originLng != 0.0) draft.originLng else (originMeta?.lng ?: 0.0)
+    val dLat = if (draft.destinationLat != 0.0) draft.destinationLat else (destMeta?.lat ?: 0.0)
+    val dLng = if (draft.destinationLng != 0.0) draft.destinationLng else (destMeta?.lng ?: 0.0)
+
     val (days, nights) = computeDaysNights(draft.startDateIso, draft.endDateIso)
-    val distance = haversineKm(originMeta.lat, originMeta.lng, destMeta.lat, destMeta.lng)
-    val transitMins = estimateTransitDurationMinutes(
-      distanceKm = distance,
-      mode = draft.transitMode,
-      pauseEveryKm = draft.bikePauseEveryKm,
-      restMinutes = draft.bikeRestMinutes,
-    )
+    val distance = when {
+      draft.distanceKm > 0 -> draft.distanceKm
+      (oLat != 0.0 || oLng != 0.0) && (dLat != 0.0 || dLng != 0.0) -> haversineKm(oLat, oLng, dLat, dLng)
+      else -> 120
+    }
+    val transitMins = if (draft.estimatedTransitMinutes > 0) {
+      draft.estimatedTransitMinutes
+    } else {
+      estimateTransitDurationMinutes(
+        distanceKm = distance,
+        mode = draft.transitMode,
+        pauseEveryKm = draft.bikePauseEveryKm,
+        restMinutes = draft.bikeRestMinutes,
+      )
+    }
 
     val budgetMultiplier =
       when {
@@ -349,8 +368,8 @@ object TourPlanningEngine {
         add(
           TravelLeg(
             id = UUID.randomUUID().toString(),
-            from = originMeta.name,
-            to = destMeta.name,
+            from = originName,
+            to = destName,
             mode = draft.transitMode,
             travelClass = draft.travelClass,
             distanceKm = distance,
@@ -363,8 +382,8 @@ object TourPlanningEngine {
           add(
             TravelLeg(
               id = UUID.randomUUID().toString(),
-              from = destMeta.name,
-              to = originMeta.name,
+              from = destName,
+              to = originName,
               mode = draft.transitMode,
               travelClass = draft.travelClass,
               distanceKm = distance,
@@ -382,16 +401,16 @@ object TourPlanningEngine {
       else listOf(
         HotelStay(
           id = UUID.randomUUID().toString(),
-          hotelName = draft.preferredHotelName.ifBlank { "${destMeta.name} ${draft.lodgingCategory.displayName}" },
+          hotelName = draft.preferredHotelName.ifBlank { "$destName ${draft.lodgingCategory.displayName}" },
           category = draft.lodgingCategory,
           roomType = draft.roomType,
           roomCount = draft.roomCount.coerceAtLeast(1),
           nights = nights.coerceAtLeast(1),
           nightlyRateInr = (draft.nightlyRateInr * budgetMultiplier).roundToInt(),
           mealPlan = draft.mealPlan,
-          location = destMeta.name,
-          lat = destMeta.lat,
-          lng = destMeta.lng,
+          location = destName,
+          lat = dLat,
+          lng = dLng,
           bookingStatus = draft.lodgingBookingStatus,
         )
       )
@@ -425,8 +444,8 @@ object TourPlanningEngine {
                 venueOrNotes = if (covered) "Included in ${draft.mealPlan.code} Stay Plan" else "${draft.diningStyle.displayName} (${draft.dietaryPreference.displayName})",
                 costInr = if (covered) 0 else slotCost,
                 coveredByHotelPlan = covered,
-                lat = destMeta.lat + (day * 0.008),
-                lng = destMeta.lng + (slot.ordinal * 0.006),
+                lat = dLat + (day * 0.004),
+                lng = dLng + (slot.ordinal * 0.004),
               )
             )
           }
@@ -437,16 +456,29 @@ object TourPlanningEngine {
     val lockedSpots = draft.spots.filter { it.isUserModified }
     val generatedSpots =
       if (lockedSpots.isNotEmpty()) lockedSpots
-      else destMeta.highlightSpots.mapIndexed { idx, spotName ->
+      else if (destMeta != null) destMeta.highlightSpots.mapIndexed { idx, spotName ->
         SightseeingSpot(
           id = UUID.randomUUID().toString(),
           name = spotName,
-          description = if (useAiEnrichment) "Curated ${destMeta.primaryTheme.displayName.lowercase()} highlight near ${destMeta.name}" else "Popular stop in ${destMeta.name}",
+          description = if (useAiEnrichment) "Curated ${destMeta.primaryTheme.displayName.lowercase()} highlight near $destName" else "Highlight near $destName",
           rating = 4.4 + (idx % 5) * 0.1,
           ticketPriceInr = if (idx == 0) 150 else 50,
           assignedDay = ((idx % days) + 1).coerceIn(1, days),
-          lat = destMeta.lat + ((idx + 1) * 0.015),
-          lng = destMeta.lng - ((idx + 1) * 0.012),
+          lat = dLat + ((idx + 1) * 0.012),
+          lng = dLng - ((idx + 1) * 0.010),
+        )
+      } else {
+        listOf(
+          SightseeingSpot(
+            id = UUID.randomUUID().toString(),
+            name = "$destName Town Center & Viewpoint",
+            description = "Primary arrival landmark in $destName",
+            rating = 4.5,
+            ticketPriceInr = 0,
+            assignedDay = 1,
+            lat = dLat,
+            lng = dLng,
+          ),
         )
       }
 
@@ -457,15 +489,15 @@ object TourPlanningEngine {
         if (lockedItinerary.any { it.dayNumber == day }) continue
         when (day) {
           1 -> {
-            add(ItineraryActivity(UUID.randomUUID().toString(), 1, "06:00 AM", "Flag-off from ${originMeta.name}", ActivityCategory.TRAVEL, "${distance} km via ${draft.viaStops.ifEmpty { listOf("Express Highway") }.joinToString(" → ")}"))
-            add(ItineraryActivity(UUID.randomUUID().toString(), 1, "01:30 PM", "Check-in & Lunch at ${destMeta.name}", ActivityCategory.MEAL))
+            add(ItineraryActivity(UUID.randomUUID().toString(), 1, "06:00 AM", "Flag-off from $originName", ActivityCategory.TRAVEL, "${distance} km via ${draft.viaStops.ifEmpty { listOf("Main Highway") }.joinToString(" → ")}"))
+            add(ItineraryActivity(UUID.randomUUID().toString(), 1, "01:30 PM", "Check-in & Lunch at $destName", ActivityCategory.MEAL))
             generatedSpots.firstOrNull()?.let { spot ->
-              add(ItineraryActivity(UUID.randomUUID().toString(), 1, "04:30 PM", "Sunset Visit: ${spot.name}", ActivityCategory.SIGHTSEEING, spot.description, spot.id))
+              add(ItineraryActivity(UUID.randomUUID().toString(), 1, "04:30 PM", "Explore: ${spot.name}", ActivityCategory.SIGHTSEEING, spot.description, spot.id))
             }
           }
           days -> {
             add(ItineraryActivity(UUID.randomUUID().toString(), days, "08:00 AM", "Breakfast & Check-out", ActivityCategory.MEAL))
-            add(ItineraryActivity(UUID.randomUUID().toString(), days, "10:00 AM", if (draft.isRoundTrip) "Return Journey to ${originMeta.name}" else "Local Exploration & Departure", ActivityCategory.TRAVEL))
+            add(ItineraryActivity(UUID.randomUUID().toString(), days, "10:00 AM", if (draft.isRoundTrip) "Return Journey to $originName" else "Local Exploration & Departure", ActivityCategory.TRAVEL))
           }
           else -> {
             val daySpots = generatedSpots.filter { it.assignedDay == day }.ifEmpty { listOfNotNull(generatedSpots.getOrNull(day % generatedSpots.size.coerceAtLeast(1))) }
@@ -479,8 +511,8 @@ object TourPlanningEngine {
     }
 
     val narrative = buildString {
-      append(if (useAiEnrichment) "[${draft.aiModelName}] " else "[Offline Plan] ")
-      append("$days-day / $nights-night ${draft.tripStyle.displayName} from ${originMeta.name} to ${destMeta.name} (${distance} km). ")
+      append(if (useAiEnrichment) "[${draft.aiModelName}] " else "[Route Plan] ")
+      append("$days-day / $nights-night ${draft.tripStyle.displayName} from $originName to $destName (${distance} km). ")
       if (draft.transitMode == TransitMode.BIKE) {
         append("Scheduled hydration & fuel stops every ${draft.bikePauseEveryKm} km (${draft.bikeRestMinutes} min rest). ")
       }
@@ -496,7 +528,7 @@ object TourPlanningEngine {
         add("Maintain staggered formation and keep Live Ride beacon active.")
       }
       if (useAiEnrichment) {
-        add("Start early (05:30–06:00 AM) to beat highway congestion out of ${originMeta.name}.")
+        add("Start early (05:30–06:00 AM) to beat highway congestion out of $originName.")
       }
     }
 
@@ -505,12 +537,12 @@ object TourPlanningEngine {
       else suggestPackingList(draft.transitMode, draft.theme)
 
     return draft.copy(
-      origin = originMeta.name,
-      destination = destMeta.name,
-      originLat = originMeta.lat,
-      originLng = originMeta.lng,
-      destinationLat = destMeta.lat,
-      destinationLng = destMeta.lng,
+      origin = originName,
+      destination = destName,
+      originLat = oLat,
+      originLng = oLng,
+      destinationLat = dLat,
+      destinationLng = dLng,
       distanceKm = distance,
       estimatedTransitMinutes = transitMins,
       overviewNarrative = narrative,

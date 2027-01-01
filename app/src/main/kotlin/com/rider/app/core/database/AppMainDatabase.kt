@@ -24,6 +24,12 @@ interface AppMainDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertUsers(items: List<UserEntity>)
 
+  @Query("DELETE FROM users WHERE id = :id")
+  suspend fun deleteUserById(id: String)
+
+  @Query("DELETE FROM users")
+  suspend fun deleteAllUsers()
+
   @Query("SELECT * FROM app_config_blobs WHERE id = :id LIMIT 1")
   fun observeBlob(id: String): Flow<AppConfigBlobEntity?>
 

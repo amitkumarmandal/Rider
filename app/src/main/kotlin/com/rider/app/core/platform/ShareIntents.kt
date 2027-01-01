@@ -20,30 +20,53 @@ object ShareIntents {
     val budget = TourPlanningEngine.computeBudgetSummary(tour)
     return buildString {
       appendLine("🏍️ *${tour.title}* (${days}D / ${nights}N)")
-      appendLine("📍 ${tour.origin} → ${tour.destination} (${tour.distanceKm} km)")
+      appendLine("📍 ${tour.origin} → ${tour.destination} (${tour.distanceKm} km • ${tour.transitMode.displayName})")
       appendLine("📅 ${tour.startDateIso} to ${tour.endDateIso} | Status: ${tour.status.displayName}")
       appendLine("💰 Est. ₹${budget.totalInr} total (₹${budget.perPersonInr}/member)")
+      if (includeLiveTrackerUrl && tour.cloudShare.liveSharingEnabled && tour.cloudShare.shareId.isNotBlank()) {
+        appendLine("🛰️ Live Tracker: https://rider.app/live/${tour.cloudShare.shareId}")
+      }
       if (options.includeMembers && tour.members.isNotEmpty()) {
         appendLine()
         appendLine("👥 *Riders / Members (${tour.members.size}):*")
         tour.members.forEach { appendLine("• ${it.name} (${it.role.displayName})") }
       }
+      if (options.includeTravel && tour.travelLegs.isNotEmpty()) {
+        appendLine()
+        appendLine("🛣️ *Travel & Route:*")
+        tour.travelLegs.filter { it.isIncluded }.take(6).forEach {
+          appendLine("• ${it.from} → ${it.to} (${it.mode.displayName}, ${it.distanceKm} km, ₹${it.fareInr})")
+        }
+      }
       if (options.includeHotels && tour.hotels.isNotEmpty()) {
         appendLine()
-        appendLine("🏨 *Stay:* ${tour.hotels.first().hotelName} (${tour.hotels.first().mealPlan.code})")
+        val stays = tour.hotels.filter { it.isIncluded }.ifEmpty { tour.hotels }
+        appendLine("🏨 *Stay:* ${stays.first().hotelName} (${stays.first().nights}N • ${stays.first().mealPlan.code})")
+      }
+      if (options.includeMeals && tour.meals.isNotEmpty()) {
+        appendLine()
+        appendLine("🍽️ *Meals Plan (${tour.dietaryPreference.displayName}):*")
+        tour.meals.filter { it.isIncluded }.take(5).forEach {
+          val cost = if (it.coveredByHotelPlan) "Included in stay" else "₹${it.costInr}/pax"
+          appendLine("• Day ${it.dayNumber} ${it.slot.displayName}: ${it.venueOrNotes} ($cost)")
+        }
       }
       if (options.includeSpots && tour.spots.isNotEmpty()) {
         appendLine()
-        appendLine("📸 *Highlights:* ${tour.spots.take(4).joinToString(", ") { it.name }}")
+        appendLine("📸 *Highlights:* ${tour.spots.filter { it.isIncluded }.take(5).joinToString(", ") { it.name }}")
       }
       if (options.includeItinerary && tour.itinerary.isNotEmpty()) {
         appendLine()
         appendLine("🗺️ *Itinerary Snapshot:*")
-        tour.itinerary.take(5).forEach { appendLine("D${it.dayNumber} ${it.timeSlot}: ${it.title}") }
+        tour.itinerary
+          .filter { it.isIncluded }
+          .sortedWith(compareBy({ it.dayNumber }, { it.timeSlot }))
+          .take(6)
+          .forEach { appendLine("D${it.dayNumber} ${it.timeSlot}: ${it.title}") }
       }
-      if (includeLiveTrackerUrl && tour.cloudShare.liveSharingEnabled && tour.cloudShare.shareId.isNotBlank()) {
+      if (options.includeOtherExpenses) {
         appendLine()
-        appendLine("📡 Live Tracker: https://rider.app/live/${tour.cloudShare.shareId}")
+        appendLine("📊 *Budget Breakdown:* Lodging ₹${budget.lodgingInr} • Food ₹${budget.foodInr} • Travel ₹${budget.travelInr} • Other ₹${budget.otherInr}")
       }
     }.trim()
   }
@@ -106,6 +129,20 @@ object ShareIntents {
       putExtra(Intent.EXTRA_TEXT, msg)
     }
     context.startActivity(Intent.createChooser(intent, "Send Emergency SOS Coordinates"))
+  }
+
+  fun sendSosSms(context: Context, phone: String, tourTitle: String, lat: Double?, lng: Double?) {
+    if (phone.isBlank()) return
+    val locText = if (lat != null && lng != null) {
+      "Location: https://maps.google.com/?q=$lat,$lng ($lat, $lng)"
+    } else {
+      "GPS fix unavailable — please call back immediately."
+    }
+    val msg = "EMERGENCY RIDER SOS ($tourTitle). $locText"
+    val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(phone)}")).apply {
+      putExtra("sms_body", msg)
+    }
+    runCatching { context.startActivity(intent) }
   }
 
   fun dialPhone(context: Context, phone: String) {

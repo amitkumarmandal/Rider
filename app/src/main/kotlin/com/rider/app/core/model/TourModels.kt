@@ -268,6 +268,13 @@ data class TravelLeg(
   val bookingStatus: BookingStatus = BookingStatus.NOT_BOOKED,
   val isIncluded: Boolean = true,
   val isUserModified: Boolean = false,
+  val pnrNo: String = "",
+  val seatBerthInfo: String = "",
+  val startDayNum: Int = 1,
+  val fromLat: Double = 0.0,
+  val fromLng: Double = 0.0,
+  val toLat: Double = 0.0,
+  val toLng: Double = 0.0,
 )
 
 @Serializable
@@ -286,6 +293,9 @@ data class HotelStay(
   val bookingStatus: BookingStatus = BookingStatus.NOT_BOOKED,
   val isIncluded: Boolean = true,
   val isUserModified: Boolean = false,
+  val starRating: Int = 3,
+  val bookingSource: String = "Direct",
+  val bookingConfirmationNo: String = "",
 )
 
 @Serializable
@@ -314,6 +324,8 @@ data class SightseeingSpot(
   val lng: Double = 0.0,
   val isIncluded: Boolean = true,
   val isUserModified: Boolean = false,
+  val categoryIconKey: String = "landmark",
+  val mapsUrl: String = "",
 )
 
 @Serializable
@@ -404,6 +416,35 @@ data class LiveRiderBeacon(
 )
 
 @Serializable
+enum class RoadMarkerType(val label: String) {
+  FUEL("Fuel"),
+  CHAI("Chai Stop"),
+  FOOD("Food"),
+  PHOTO("Photo Spot"),
+  HAZARD("Road Hazard"),
+  REGROUP("Regroup Point"),
+}
+
+@Serializable
+data class RoadMarker(
+  val id: String,
+  val type: RoadMarkerType,
+  val title: String,
+  val lat: Double,
+  val lng: Double,
+  val createdBy: String = "",
+  val timestampEpochMs: Long = 0L,
+)
+
+@Serializable
+data class ConvoyBroadcastAlert(
+  val id: String,
+  val senderName: String,
+  val message: String,
+  val timestampEpochMs: Long = 0L,
+)
+
+@Serializable
 data class Tour(
   val id: String,
   val title: String,
@@ -466,4 +507,7 @@ data class Tour(
   val deletedAtEpochMs: Long? = null,
   val createdAtEpochMs: Long = 0L,
   val updatedAtEpochMs: Long = 0L,
+  val coverImageUrl: String = "",
+  val roadMarkers: List<RoadMarker> = emptyList(),
+  val convoyAlerts: List<ConvoyBroadcastAlert> = emptyList(),
 )

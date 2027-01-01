@@ -19,16 +19,18 @@ object RiderSpacing {
 }
 
 /**
- * Standardized Corner Radius Tokens.
+ * Standardized 3-Value Corner Radius Tokens (8dp inputs/chips, 16dp surfaces, pill filters).
  */
 object RiderRadii {
-  val chip = 8.dp
   val sm = 8.dp
-  val md = 12.dp
   val lg = 16.dp
-  val xl = 20.dp
-  val modal = 24.dp
   val pill = 999.dp
+
+  // Canonical aliases mapped to the 3-radius system
+  val chip = sm
+  val md = sm
+  val xl = lg
+  val modal = lg
 }
 
 /**

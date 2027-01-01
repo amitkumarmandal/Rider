@@ -39,15 +39,29 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.ui.unit.IntSize
 import com.rider.app.core.model.ConnectionTier
 import com.rider.app.core.model.LiveRiderBeacon
 import com.rider.app.core.model.TourStatus
+import com.rider.app.core.model.TransitMode
+import com.rider.app.core.platform.RoutePoint
 import com.rider.app.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.NumberFormat
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.ln
+import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.tan
 
 fun formatInr(amount: Int): String {
   val fmt = NumberFormat.getNumberInstance(Locale.forLanguageTag("en-IN"))
@@ -59,10 +73,10 @@ fun RiderHairlineCard(
   modifier: Modifier = Modifier,
   onClick: (() -> Unit)? = null,
   enabled: Boolean = true,
-  containerColor: Color = MaterialTheme.colorScheme.surface,
-  borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f),
+  containerColor: Color = Color.White.copy(alpha = 0.86f),
+  borderColor: Color = ChampagneGlassTokens.GoldBorder,
   radius: Dp = RiderRadii.xl,
-  elevation: Dp = 2.dp,
+  elevation: Dp = 5.dp,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val interactionSource = remember { MutableInteractionSource() }
@@ -71,6 +85,16 @@ fun RiderHairlineCard(
     targetValue = if (isPressed && onClick != null && enabled) RiderMotion.PressScale else 1f,
     animationSpec = tween(durationMillis = RiderMotion.FastMs, easing = RiderMotion.EaseOutExpo),
     label = "cardScale",
+  )
+
+  val specularBorder = BorderStroke(
+    width = 1.dp,
+    brush = Brush.verticalGradient(
+      colors = listOf(
+        Color.White,
+        borderColor,
+      ),
+    ),
   )
 
   val baseModifier = modifier
@@ -87,7 +111,7 @@ fun RiderHairlineCard(
       interactionSource = interactionSource,
       shape = RoundedCornerShape(radius),
       color = containerColor,
-      border = BorderStroke(1.dp, borderColor),
+      border = specularBorder,
       tonalElevation = 0.dp,
       shadowElevation = elevation,
       modifier = baseModifier,
@@ -98,7 +122,7 @@ fun RiderHairlineCard(
     Surface(
       shape = RoundedCornerShape(radius),
       color = containerColor,
-      border = BorderStroke(1.dp, borderColor),
+      border = specularBorder,
       tonalElevation = 0.dp,
       shadowElevation = elevation,
       modifier = baseModifier,
@@ -161,22 +185,27 @@ fun RiderEmptyState(
         modifier = Modifier
           .size(60.dp)
           .clip(CircleShape)
-          .background(PrimaryIndigo.copy(alpha = 0.12f)),
+          .background(ChampagneGlassTokens.AmberPillBg)
+          .border(1.dp, ChampagneGlassTokens.GoldBorderStrong, CircleShape),
         contentAlignment = Alignment.Center,
       ) {
-        Icon(icon, contentDescription = null, tint = PrimaryIndigo, modifier = Modifier.size(30.dp))
+        Icon(icon, contentDescription = null, tint = ChampagneGlassTokens.BronzeGold, modifier = Modifier.size(30.dp))
       }
-      Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+      Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, color = ChampagneGlassTokens.HeadingDark)
       Text(
         subtitle,
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = ChampagneGlassTokens.MutedSlate,
         textAlign = TextAlign.Center,
       )
       if (ctaLabel != null && onCtaClick != null) {
         Spacer(Modifier.height(RiderSpacing.xxs))
-        Button(onClick = onCtaClick, shape = RoundedCornerShape(RiderRadii.pill)) {
-          Text(ctaLabel)
+        Button(
+          onClick = onCtaClick,
+          colors = ButtonDefaults.buttonColors(containerColor = ChampagneGlassTokens.GoldAccent, contentColor = ChampagneGlassTokens.HeadingDark),
+          shape = RoundedCornerShape(RiderRadii.pill),
+        ) {
+          Text(ctaLabel, fontWeight = FontWeight.Bold)
         }
       }
     }
@@ -249,12 +278,18 @@ fun TourCategoryChip(
 ) {
   Box(
     modifier = Modifier
-      .clip(RoundedCornerShape(20.dp))
-      .background(if (selected) ActionOrange else MaterialTheme.colorScheme.surfaceVariant)
+      .clip(RoundedCornerShape(999.dp))
+      .background(
+        if (selected) {
+          Brush.verticalGradient(listOf(Color(0xFFFFE082), Color(0xFFF59E0B), Color(0xFFD97706)))
+        } else {
+          SolidColor(Color.White.copy(alpha = 0.86f))
+        },
+      )
       .border(
         1.dp,
-        if (selected) Color.Transparent else MaterialTheme.colorScheme.outlineVariant,
-        RoundedCornerShape(20.dp),
+        if (selected) ChampagneGlassTokens.GoldAccent else ChampagneGlassTokens.GoldBorder,
+        RoundedCornerShape(999.dp),
       )
       .clickable(onClick = onClick)
       .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -263,14 +298,14 @@ fun TourCategoryChip(
       Icon(
         icon,
         contentDescription = null,
-        tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.size(13.dp),
+        tint = if (selected) ChampagneGlassTokens.HeadingDark else ChampagneGlassTokens.BronzeGold,
+        modifier = Modifier.size(14.dp),
       )
       Text(
         label,
-        fontSize = 11.5.sp,
+        fontSize = 12.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+        color = if (selected) ChampagneGlassTokens.HeadingDark else ChampagneGlassTokens.HeadingDark,
       )
     }
   }
@@ -479,8 +514,8 @@ fun ScrollableCurveInfographicCard(
           path = fillPath,
           brush = Brush.verticalGradient(
             colors = listOf(
-              Color(0xFFE3F0FF).copy(alpha = 0.50f),
-              Color(0xFFF0F7FF).copy(alpha = 0.25f),
+              Color(0xFFFEF3C7).copy(alpha = 0.45f),
+              Color(0xFFFAF0D7).copy(alpha = 0.22f),
               Color.Transparent,
             ),
             startY = archApexY,
@@ -500,23 +535,23 @@ fun ScrollableCurveInfographicCard(
         drawPath(
           path = archPath,
           brush = Brush.horizontalGradient(
-            listOf(Color(0x0000E5FF), Color(0x6600E5FF), Color(0xAA0072FF), Color(0x6600E5FF), Color(0x0000E5FF)),
+            listOf(Color.Transparent, ChampagneGlassTokens.GoldBright.copy(alpha = 0.55f), ChampagneGlassTokens.GoldButtonEnd.copy(alpha = 0.75f), ChampagneGlassTokens.GoldBright.copy(alpha = 0.55f), Color.Transparent),
           ),
-          style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round),
+          style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round),
         )
         drawPath(
           path = archPath,
           brush = Brush.horizontalGradient(
-            listOf(Color(0x3300E5FF), Color(0xEE00E5FF), Color(0xFF0066FF), Color(0xEE00E5FF), Color(0x3300E5FF)),
+            listOf(Color.Transparent, ChampagneGlassTokens.GoldAccent, ChampagneGlassTokens.BronzeGold, ChampagneGlassTokens.GoldAccent, Color.Transparent),
           ),
-          style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
+          style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round),
         )
         drawPath(
           path = archPath,
           brush = Brush.horizontalGradient(
-            listOf(Color.Transparent, Color.White.copy(alpha = 0.6f), Color.White, Color.White.copy(alpha = 0.6f), Color.Transparent),
+            listOf(Color.Transparent, Color.White.copy(alpha = 0.65f), Color.White, Color.White.copy(alpha = 0.65f), Color.Transparent),
           ),
-          style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round),
+          style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round),
         )
       }
 
@@ -573,21 +608,21 @@ fun ScrollableCurveInfographicCard(
                 val outerHex = createHexagon(outerRadius)
                 val innerHex = createHexagon(innerRadius)
 
-                drawPath(path = glowHex, color = Color(0xFF00E5FF).copy(alpha = 0.12f), style = Stroke(width = 4.dp.toPx()))
+                drawPath(path = glowHex, color = ChampagneGlassTokens.GoldBright.copy(alpha = 0.28f), style = Stroke(width = 4.dp.toPx()))
                 drawPath(
                   path = outerHex,
                   brush = Brush.linearGradient(
-                    colors = listOf(Color(0xFF00E5FF), Color(0xFF0066FF)),
+                    colors = listOf(ChampagneGlassTokens.GoldBright, ChampagneGlassTokens.BronzeGold),
                     start = Offset(center.x - outerRadius, center.y - outerRadius),
                     end = Offset(center.x + outerRadius, center.y + outerRadius),
                   ),
-                  style = Stroke(width = 2.2.dp.toPx()),
+                  style = Stroke(width = 2.dp.toPx()),
                 )
-                drawPath(path = outerHex, color = Color(0xFF00E5FF).copy(alpha = 0.18f))
+                drawPath(path = outerHex, color = Color.White.copy(alpha = 0.35f))
                 drawPath(
                   path = innerHex,
                   brush = Brush.verticalGradient(
-                    colors = listOf(Color(0xFF00D4FF), Color(0xFF0055FF)),
+                    colors = listOf(Color(0xFFFFE082), Color(0xFFF59E0B), Color(0xFFD97706)),
                     startY = center.y - innerRadius,
                     endY = center.y + innerRadius,
                   ),
@@ -596,7 +631,7 @@ fun ScrollableCurveInfographicCard(
               Icon(
                 imageVector = option.icon,
                 contentDescription = option.title,
-                tint = Color.White,
+                tint = ChampagneGlassTokens.HeadingDark,
                 modifier = Modifier.size(20.dp),
               )
             }
@@ -605,7 +640,7 @@ fun ScrollableCurveInfographicCard(
               text = option.title,
               fontSize = 11.5.sp,
               fontWeight = FontWeight.ExtraBold,
-              color = Color(0xFF0277BD),
+              color = ChampagneGlassTokens.BronzeGold,
               textAlign = TextAlign.Center,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
@@ -680,7 +715,7 @@ fun BadgeChip(
       .background(containerColor)
       .padding(horizontal = 10.dp, vertical = 4.dp),
   ) {
-    Text(label, color = contentColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(label, color = contentColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
   }
 }
 
@@ -695,9 +730,10 @@ fun LiveMetricsBar(
 ) {
   RiderHairlineCard(
     modifier = modifier.fillMaxWidth(),
-    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+    containerColor = Color.White.copy(alpha = 0.88f),
+    borderColor = ChampagneGlassTokens.GoldBorder,
     radius = RiderRadii.md,
-    elevation = 0.dp,
+    elevation = 2.dp,
   ) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = RiderSpacing.sm, vertical = RiderSpacing.sm),
@@ -708,7 +744,7 @@ fun LiveMetricsBar(
       MetricDivider()
       MetricCell("Nights", "$nights")
       MetricDivider()
-      MetricCell("Pax", "$pax")
+      MetricCell("Riders", "$pax")
       MetricDivider()
       MetricCell("Transit", transitLabel)
       MetricDivider()
@@ -753,19 +789,69 @@ data class MapPinData(
 enum class MapPinKind(val label: String, val color: Color) {
   ORIGIN("Origin", Color(0xFF047857)),
   DESTINATION("Dest", Color(0xFFB91C1C)),
-  HOTEL("Stay", Color(0xFF6D28D9)),
+  HOTEL("Stay", Color(0xFF9A3412)),
   FOOD("Food", Color(0xFFB45309)),
   SPOT("Spot", Color(0xFF0B6E8C)),
+}
+
+private object SlippyMapTileCache {
+  private val memory = LruCache<String, ImageBitmap>(110)
+  private val failedKeys = mutableSetOf<String>()
+
+  fun getCached(key: String): ImageBitmap? = memory.get(key)
+
+  suspend fun fetchTile(key: String, url: String): ImageBitmap? {
+    memory.get(key)?.let { return it }
+    if (failedKeys.contains(key)) return null
+    return withContext(Dispatchers.IO) {
+      memory.get(key)?.let { return@withContext it }
+      runCatching {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+          connectTimeout = 5000
+          readTimeout = 5000
+          setRequestProperty("User-Agent", "RiderClubAndroid/1.5 (tour-navigation)")
+        }
+        try {
+          if (conn.responseCode in 200..299) {
+            conn.inputStream.use { stream ->
+              BitmapFactory.decodeStream(stream)?.asImageBitmap()?.also { bmp ->
+                memory.put(key, bmp)
+              }
+            }
+          } else {
+            failedKeys.add(key)
+            null
+          }
+        } finally {
+          conn.disconnect()
+        }
+      }.onFailure {
+        failedKeys.add(key)
+      }.getOrNull()
+    }
+  }
+}
+
+private fun mercatorNormX(lng: Double): Double = ((lng + 180.0) / 360.0).coerceIn(0.0, 1.0)
+
+private fun mercatorNormY(lat: Double): Double {
+  val clamped = lat.coerceIn(-85.05112878, 85.05112878)
+  val rad = Math.toRadians(clamped)
+  return ((1.0 - ln(tan(rad) + 1.0 / cos(rad)) / PI) / 2.0).coerceIn(0.0, 1.0)
 }
 
 @Composable
 fun TacticalRouteMapCanvas(
   pins: List<MapPinData>,
   beacons: List<LiveRiderBeacon> = emptyList(),
+  routePoints: List<RoutePoint> = emptyList(),
   layerStyle: MapLayerStyle = MapLayerStyle.STANDARD,
+  transitMode: TransitMode = TransitMode.BIKE,
+  tomTomKey: String = "",
   showTrafficOverlay: Boolean = false,
   tilt3D: Boolean = false,
   zoomMultiplier: Float = 1f,
+  resetNonce: Int = 0,
   followedBeaconId: String? = null,
   onPinSelected: (MapPinData) -> Unit = {},
   onBeaconSelected: (LiveRiderBeacon) -> Unit = {},
@@ -773,65 +859,187 @@ fun TacticalRouteMapCanvas(
 ) {
   var panOffset by remember { mutableStateOf(Offset.Zero) }
   var userZoom by remember { mutableFloatStateOf(1f) }
-  val effectiveZoom = (userZoom * zoomMultiplier).coerceIn(0.6f, 4.5f)
+  LaunchedEffect(resetNonce) {
+    if (resetNonce > 0) {
+      panOffset = Offset.Zero
+      userZoom = 1f
+    }
+  }
+  var tileRevision by remember { mutableIntStateOf(0) }
+  val effectiveZoom = (userZoom * zoomMultiplier).coerceIn(0.6f, 4.8f)
 
-  val allLats = pins.map { it.lat } + beacons.map { it.lat }
-  val allLngs = pins.map { it.lng } + beacons.map { it.lng }
-  val minLat = (allLats.minOrNull() ?: 15.0) - 0.15
-  val maxLat = (allLats.maxOrNull() ?: 19.0) + 0.15
-  val minLng = (allLngs.minOrNull() ?: 73.5) - 0.15
-  val maxLng = (allLngs.maxOrNull() ?: 74.5) + 0.15
+  val allLats = pins.map { it.lat } + beacons.map { it.lat } + routePoints.map { it.lat }
+  val allLngs = pins.map { it.lng } + beacons.map { it.lng } + routePoints.map { it.lng }
+  val minLat = (allLats.minOrNull() ?: 15.0) - 0.12
+  val maxLat = (allLats.maxOrNull() ?: 19.0) + 0.12
+  val minLng = (allLngs.minOrNull() ?: 73.5) - 0.12
+  val maxLng = (allLngs.maxOrNull() ?: 74.5) + 0.12
 
   val bgColors = when (layerStyle) {
-    MapLayerStyle.STANDARD -> listOf(Color(0xFFE2E8F0), Color(0xFFF1F5F9))
+    MapLayerStyle.STANDARD -> listOf(Color(0xFFF6F2EA), Color(0xFFEBE4D6))
     MapLayerStyle.SATELLITE -> listOf(Color(0xFF0B252B), Color(0xFF17312A))
     MapLayerStyle.HYBRID -> listOf(Color(0xFF0F172A), Color(0xFF1E293B))
   }
-  val gridColor = if (layerStyle == MapLayerStyle.STANDARD) Color(0xFFCBD5E1) else Color(0xFF334155)
+  val gridColor = if (layerStyle == MapLayerStyle.STANDARD) Color(0xFFD6C7AE) else Color(0xFF334155)
 
   BoxWithConstraints(
     modifier = modifier
       .clip(RoundedCornerShape(RiderRadii.lg))
-      .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(RiderRadii.lg))
+      .border(1.dp, ChampagneGlassTokens.GoldBorder, RoundedCornerShape(RiderRadii.lg))
       .background(Brush.linearGradient(bgColors))
       .pointerInput(Unit) {
         detectTransformGestures { _, pan, zoom, _ ->
           panOffset += pan
-          userZoom = (userZoom * zoom).coerceIn(0.6f, 4.0f)
+          userZoom = (userZoom * zoom).coerceIn(0.6f, 4.2f)
         }
       },
   ) {
     val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
     val heightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+    val cx = widthPx * 0.5f
+    val cy = heightPx * 0.5f
+
+    val minNormX = mercatorNormX(minLng)
+    val maxNormX = mercatorNormX(maxLng)
+    val minNormY = mercatorNormY(maxLat)
+    val maxNormY = mercatorNormY(minLat)
+
+    val followed = beacons.firstOrNull { it.memberId == followedBeaconId }
+    val centerNormX = followed?.let { mercatorNormX(it.lng) } ?: ((minNormX + maxNormX) * 0.5)
+    val centerNormY = followed?.let { mercatorNormY(it.lat) } ?: ((minNormY + maxNormY) * 0.5)
+
+    val spanX = (maxNormX - minNormX).coerceAtLeast(0.0015)
+    val spanY = (maxNormY - minNormY).coerceAtLeast(0.0015)
+    val fitWorldScale = min((widthPx * 0.78) / spanX, (heightPx * 0.74) / spanY).coerceAtLeast(256.0)
+    val continuousZoom = (ln(fitWorldScale / 256.0) / ln(2.0) + ln(effectiveZoom.toDouble()) / ln(2.0)).coerceIn(3.0, 17.5)
+    val tileZoom = continuousZoom.roundToInt().coerceIn(3, 17)
+    val worldSize = 256.0 * 2.0.pow(continuousZoom)
+    val tileCount = 1 shl tileZoom
+    val tileScreenSize = (worldSize / tileCount).toFloat().coerceAtLeast(32f)
+
+    fun projectYRaw(rawY: Float): Float = if (tilt3D) cy + (rawY - cy) * 0.84f else rawY
 
     fun project(lat: Double, lng: Double): Offset {
-      val normX = ((lng - minLng) / (maxLng - minLng).coerceAtLeast(0.01)).toFloat()
-      val normY = (1.0 - ((lat - minLat) / (maxLat - minLat).coerceAtLeast(0.01))).toFloat()
-      val cx = widthPx * 0.5f
-      val cy = heightPx * 0.5f
-      val rawX = (normX * widthPx * 0.8f + widthPx * 0.1f)
-      val rawY = (normY * heightPx * 0.78f + heightPx * 0.11f)
-      val tiltedY = if (tilt3D) cy + (rawY - cy) * 0.76f else rawY
-      return Offset(
-        x = cx + (rawX - cx) * effectiveZoom + panOffset.x,
-        y = cy + (tiltedY - cy) * effectiveZoom + panOffset.y,
-      )
+      val rawX = cx + (mercatorNormX(lng) * worldSize - centerNormX * worldSize).toFloat() + panOffset.x
+      val rawY = cy + (mercatorNormY(lat) * worldSize - centerNormY * worldSize).toFloat() + panOffset.y
+      return Offset(rawX, projectYRaw(rawY))
+    }
+
+    val centerWorldX = centerNormX * worldSize - panOffset.x
+    val centerWorldY = centerNormY * worldSize - panOffset.y
+    val leftWorldX = centerWorldX - cx
+    val topWorldY = centerWorldY - cy / (if (tilt3D) 0.84f else 1f)
+    val rightWorldX = centerWorldX + cx
+    val bottomWorldY = centerWorldY + cy / (if (tilt3D) 0.84f else 1f)
+
+    val xTileStart = kotlin.math.floor(leftWorldX / tileScreenSize).toInt()
+    val xTileEnd = kotlin.math.floor(rightWorldX / tileScreenSize).toInt()
+    val yTileStart = kotlin.math.floor(topWorldY / tileScreenSize).toInt().coerceIn(0, tileCount - 1)
+    val yTileEnd = kotlin.math.floor(bottomWorldY / tileScreenSize).toInt().coerceIn(0, tileCount - 1)
+
+    val tileSpecs = remember(tileZoom, xTileStart, xTileEnd, yTileStart, yTileEnd, layerStyle, tomTomKey, showTrafficOverlay) {
+      buildList {
+        for (ty in yTileStart..yTileEnd) {
+          for (txRaw in xTileStart..xTileEnd) {
+            val tx = ((txRaw % tileCount) + tileCount) % tileCount
+            val baseKey = "${layerStyle.name}_${tomTomKey.isNotBlank()}_${tileZoom}_${tx}_${ty}"
+            val baseUrl = if (tomTomKey.isNotBlank()) {
+              when (layerStyle) {
+                MapLayerStyle.STANDARD -> "https://api.tomtom.com/map/1/tile/basic/main/$tileZoom/$tx/$ty.png?tileSize=256&key=$tomTomKey"
+                MapLayerStyle.HYBRID -> "https://api.tomtom.com/map/1/tile/basic/night/$tileZoom/$tx/$ty.png?tileSize=256&key=$tomTomKey"
+                MapLayerStyle.SATELLITE -> "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$tileZoom/$ty/$tx"
+              }
+            } else {
+              when (layerStyle) {
+                MapLayerStyle.STANDARD -> "https://tile.openstreetmap.org/$tileZoom/$tx/$ty.png"
+                MapLayerStyle.SATELLITE -> "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$tileZoom/$ty/$tx"
+                MapLayerStyle.HYBRID -> "https://basemaps.cartocdn.com/dark_all/$tileZoom/$tx/$ty.png"
+              }
+            }
+            add(Triple(txRaw, ty, baseKey to baseUrl))
+            if (showTrafficOverlay && tomTomKey.isNotBlank()) {
+              val trafficKey = "traffic_${tileZoom}_${tx}_${ty}"
+              val trafficUrl = "https://api.tomtom.com/traffic/map/4/tile/flow/relative0/$tileZoom/$tx/$ty.png?tileSize=256&key=$tomTomKey"
+              add(Triple(txRaw, ty, trafficKey to trafficUrl))
+            }
+          }
+        }
+      }
+    }
+
+    LaunchedEffect(tileSpecs) {
+      tileSpecs.forEach { (_, _, keyAndUrl) ->
+        val (key, url) = keyAndUrl
+        if (SlippyMapTileCache.getCached(key) == null) {
+          val fetched = SlippyMapTileCache.fetchTile(key, url)
+          if (fetched != null) tileRevision++
+        }
+      }
     }
 
     Canvas(modifier = Modifier.fillMaxSize()) {
+      @Suppress("UNUSED_EXPRESSION")
+      tileRevision
+
       val step = 56f
       var x = 0f
       while (x < size.width) {
-        drawLine(gridColor.copy(alpha = 0.45f), Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
+        drawLine(gridColor.copy(alpha = 0.35f), Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
         x += step
       }
       var y = 0f
       while (y < size.height) {
-        drawLine(gridColor.copy(alpha = 0.45f), Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+        drawLine(gridColor.copy(alpha = 0.35f), Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
         y += step
       }
 
-      if (pins.size >= 2) {
+      // Slippy Web Mercator map tiles (TomTom / OpenStreetMap / ESRI / Carto + TomTom Traffic)
+      tileSpecs.forEach { (txRaw, ty, keyAndUrl) ->
+        val bmp = SlippyMapTileCache.getCached(keyAndUrl.first) ?: return@forEach
+        val dstLeft = (cx + (txRaw * tileScreenSize - centerWorldX)).roundToInt()
+        val dstRight = (cx + ((txRaw + 1) * tileScreenSize - centerWorldX)).roundToInt()
+        val rawTop = (cy + (ty * tileScreenSize - centerWorldY)).toFloat()
+        val rawBottom = (cy + ((ty + 1) * tileScreenSize - centerWorldY)).toFloat()
+        val dstTop = projectYRaw(rawTop).roundToInt()
+        val dstBottom = projectYRaw(rawBottom).roundToInt()
+        drawImage(
+          image = bmp,
+          dstOffset = IntOffset(dstLeft, dstTop),
+          dstSize = IntSize((dstRight - dstLeft).coerceAtLeast(1), (dstBottom - dstTop).coerceAtLeast(1)),
+        )
+      }
+
+      val routeColor = when {
+        transitMode == TransitMode.BIKE -> Color(0xFFD97706)
+        showTrafficOverlay -> RiderAmber
+        else -> PrimaryIndigo
+      }
+
+      if (routePoints.size >= 2) {
+        val routePath = Path()
+        routePoints.forEachIndexed { idx, rp ->
+          val pt = project(rp.lat, rp.lng)
+          if (idx == 0) routePath.moveTo(pt.x, pt.y) else routePath.lineTo(pt.x, pt.y)
+        }
+        drawPath(
+          path = routePath,
+          color = Color(0xFF0F172A).copy(alpha = 0.45f),
+          style = Stroke(width = 12f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawPath(
+          path = routePath,
+          color = routeColor,
+          style = Stroke(width = 7.5f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawPath(
+          path = routePath,
+          color = Color.White.copy(alpha = 0.78f),
+          style = Stroke(
+            width = 2.5f,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 12f)),
+          ),
+        )
+      } else if (pins.size >= 2) {
         val routePath = Path()
         pins.forEachIndexed { idx, pin ->
           val pt = project(pin.lat, pin.lng)
@@ -839,12 +1047,12 @@ fun TacticalRouteMapCanvas(
         }
         drawPath(
           path = routePath,
-          color = if (showTrafficOverlay) RiderAmber else PrimaryIndigo,
-          style = Stroke(width = 8f, cap = StrokeCap.Round),
+          color = routeColor,
+          style = Stroke(width = 8f, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
         drawPath(
           path = routePath,
-          color = Color.White.copy(alpha = 0.65f),
+          color = Color.White.copy(alpha = 0.7f),
           style = Stroke(
             width = 2.5f,
             pathEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 14f)),
@@ -857,7 +1065,7 @@ fun TacticalRouteMapCanvas(
         val tierColor = when (beacon.tier) {
           ConnectionTier.LIVE -> RiderEmerald
           ConnectionTier.DELAYED -> RiderAmber
-          ConnectionTier.PAUSED -> RiderIndigo
+          ConnectionTier.PAUSED -> ChampagneGlassTokens.BronzeGold
           ConnectionTier.STOPPED -> RiderCrimson
           ConnectionTier.NO_FIX -> Color.Gray
           ConnectionTier.NOT_OPENED -> Color.LightGray
@@ -964,5 +1172,154 @@ fun TacticalRouteMapCanvas(
         }
       }
     }
+  }
+}
+
+/**
+ * Signature "Milestone" horizontal route strip with milestone markers for stops.
+ */
+@Composable
+fun MilestoneRouteStrip(
+  origin: String,
+  viaStops: List<String>,
+  destination: String,
+  modifier: Modifier = Modifier,
+  onDarkSurface: Boolean = true,
+) {
+  val stops = remember(origin, viaStops, destination) {
+    (listOf(origin) + viaStops.filter { it.isNotBlank() } + listOf(destination)).distinct()
+  }
+  val textColor = if (onDarkSurface) Color.White else MaterialTheme.colorScheme.onSurface
+  val lineColor = if (onDarkSurface) Color.White.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
+
+  Row(
+    modifier = modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    stops.forEachIndexed { idx, label ->
+      val isEndpoint = idx == 0 || idx == stops.lastIndex
+      Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+          modifier = Modifier
+            .size(if (isEndpoint) 10.dp else 8.dp)
+            .clip(CircleShape)
+            .background(if (idx == stops.lastIndex) MilestoneYellow else if (idx == 0) HighwayGreen else Color.White),
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+          text = label.take(12),
+          fontSize = 10.sp,
+          fontWeight = if (isEndpoint) FontWeight.Bold else FontWeight.Medium,
+          color = textColor,
+          maxLines = 1,
+        )
+      }
+      if (idx < stops.lastIndex) {
+        Box(
+          modifier = Modifier
+            .weight(1f)
+            .padding(horizontal = 4.dp)
+            .height(2.dp)
+            .background(lineColor),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+fun RiderPrimaryButton(
+  text: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  enabled: Boolean = true,
+  icon: ImageVector? = null,
+) {
+  val colors = RiderThemeTokens.colors
+  Button(
+    onClick = onClick,
+    enabled = enabled,
+    colors = ButtonDefaults.buttonColors(
+      containerColor = Color.Transparent,
+      contentColor = ChampagneGlassTokens.HeadingDark,
+    ),
+    contentPadding = PaddingValues(),
+    shape = RoundedCornerShape(RiderRadii.pill),
+    modifier = modifier.heightIn(min = 48.dp),
+  ) {
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .heightIn(min = 48.dp)
+        .background(
+          brush = if (enabled) GlossyButtonBrush else SolidColor(MaterialTheme.colorScheme.outlineVariant),
+          shape = RoundedCornerShape(RiderRadii.pill),
+        )
+        .border(1.dp, Color.White.copy(alpha = 0.40f), RoundedCornerShape(RiderRadii.pill)),
+      contentAlignment = Alignment.Center,
+    ) {
+      // AuraIOS GradientButton top 20dp specular white sheen
+      if (enabled) {
+        Box(
+          modifier = Modifier
+            .align(Alignment.TopCenter)
+            .fillMaxWidth()
+            .height(20.dp)
+            .clip(RoundedCornerShape(topStart = RiderRadii.pill, topEnd = RiderRadii.pill))
+            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.35f), Color.Transparent))),
+        )
+      }
+      Row(
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+      ) {
+        if (icon != null) {
+          Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(8.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+      }
+    }
+  }
+}
+
+@Composable
+fun RiderConfirmDialog(
+  title: String,
+  message: String,
+  confirmLabel: String,
+  onConfirm: () -> Unit,
+  onDismiss: () -> Unit,
+  isDanger: Boolean = false,
+) {
+  val colors = RiderThemeTokens.colors
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(title, fontWeight = FontWeight.Bold) },
+    text = { Text(message, style = MaterialTheme.typography.bodyMedium) },
+    confirmButton = {
+      Button(
+        onClick = onConfirm,
+        colors = ButtonDefaults.buttonColors(
+          containerColor = if (isDanger) colors.dangerText else colors.primaryAction,
+          contentColor = if (isDanger) Color.White else colors.onPrimaryAction,
+        ),
+        shape = RoundedCornerShape(RiderRadii.pill),
+      ) { Text(confirmLabel) }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text("Cancel") }
+    },
+  )
+}
+
+@Composable
+fun RiderSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier) {
+  SnackbarHost(hostState = hostState, modifier = modifier) { data ->
+    Snackbar(
+      snackbarData = data,
+      shape = RoundedCornerShape(RiderRadii.lg),
+    )
   }
 }

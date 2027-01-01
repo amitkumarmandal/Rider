@@ -18,6 +18,8 @@ object FirestoreCollections {
   const val MEDIA_ITEMS = "media_items"
   const val PERSONAL_EXPENSES = "personal_expenses"
   const val STORAGE_CONFIG = "storage_config"
+  const val LOCATION_CONFIG = "location_config"
+  const val AI_CONFIG = "ai_config"
   const val CHAT_MESSAGES = "chat_messages"
   const val APP_SETTINGS = "app_settings"
   const val CHAT_MODERATION = "chat_moderation"
